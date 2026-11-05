@@ -1,4 +1,8 @@
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsEnum,
   IsEmail,
   IsInt,
@@ -10,9 +14,23 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { ApplicantCondition } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+} from '@prisma/client';
 
 export class CreateItseRequestDto {
+  @IsEnum(ItseApplicationCase)
+  applicationCase: ItseApplicationCase;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(8)
+  @ArrayUnique()
+  @IsEnum(EstablishmentFunction, { each: true })
+  establishmentFunctions: EstablishmentFunction[];
+
   @IsString()
   @IsNotEmpty()
   title: string;

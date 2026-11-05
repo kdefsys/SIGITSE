@@ -1,4 +1,9 @@
-import { ApplicantCondition, Prisma } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+  Prisma,
+} from '@prisma/client';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -63,6 +68,8 @@ export interface ItseRequestHistoryDto {
 }
 
 export interface ItseRequestResponseDto {
+  applicationCase: ItseApplicationCase | null;
+  establishmentFunctions: EstablishmentFunction[];
   id: number;
   title: string;
   description: string;
@@ -100,6 +107,8 @@ export function toItseRequestResponseDto(
   request: ItseRequestResponseRecord,
 ): ItseRequestResponseDto {
   return {
+    applicationCase: request.applicationCase,
+    establishmentFunctions: request.establishmentFunctions,
     id: request.id,
     title: request.title,
     description: request.description,

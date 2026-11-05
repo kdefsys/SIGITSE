@@ -98,6 +98,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         .expect(403);
     }
     const draftData = {
+      applicationCase: 'NO_REQUIERE_LICENCIA',
+      establishmentFunctions: ['COMERCIO', 'ALMACEN'],
       title: 'Regression test',
       description: 'Synthetic data only',
       applicantName: 'Initial Applicant',
@@ -131,13 +133,34 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     for (const [field, value] of Object.entries(draftData)) {
-      assert.equal(reloaded.body[field], value, `First save must retain ${field}`);
+      assert.deepEqual(reloaded.body[field], value, `First save must retain ${field}`);
     }
     const drafts = await api
       .get('/itse/drafts')
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.ok(drafts.body.some((x) => x.id === caseId));
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ applicationCase: null, establishmentFunctions: [] }).expect(200);
+    const incompleteProcedure = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
+    assert.equal(incompleteProcedure.body.applicationCase, null);
+    assert.deepEqual(incompleteProcedure.body.establishmentFunctions, []);
+    const rejectedProcedure = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    assert.ok(rejectedProcedure.body.errors.applicationCase);
+    assert.ok(rejectedProcedure.body.errors.establishmentFunctions);
+    for (const invalid of [
+      { applicationCase: 'OTRO' },
+      { establishmentFunctions: ['DESCONOCIDA'] },
+      { establishmentFunctions: ['COMERCIO', 'COMERCIO'] },
+      { establishmentFunctions: null },
+      { establishmentFunctions: 'COMERCIO' },
+      { procedureType: 'PREVIA' },
+    ]) {
+      await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
+    }
+    await api.post('/itse').auth(owner, { type: 'bearer' }).send({ ...draftData, procedureType: 'PREVIA' }).expect(400);
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ applicationCase: draftData.applicationCase, establishmentFunctions: draftData.establishmentFunctions }).expect(200);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicantCondition: null, applicantAddress: '' }).expect(200);
     const incompleteApplicant = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
@@ -232,6 +255,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
       .send({
+        applicationCase: 'MODIFICACION_AMPLIACION',
+        establishmentFunctions: ['EDUCACION', 'OFICINAS_ADMINISTRATIVAS'],
         applicantName: '  Synthetic Applicant  ',
         applicantCondition: 'REPRESENTANTE_LEGAL',
         applicantAddress: '  Av. Ejemplo 45, Miraflores  ',
@@ -259,6 +284,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.equal(submitted.body.status, 'PENDIENTE');
+    assert.equal(submitted.body.applicationCase, 'MODIFICACION_AMPLIACION');
+    assert.deepEqual(submitted.body.establishmentFunctions, ['EDUCACION', 'OFICINAS_ADMINISTRATIVAS']);
     assert.equal(submitted.body.applicantName, 'Synthetic Applicant');
     assert.equal(submitted.body.applicantCondition, 'REPRESENTANTE_LEGAL');
     assert.equal(submitted.body.applicantAddress, 'Av. Ejemplo 45, Miraflores');

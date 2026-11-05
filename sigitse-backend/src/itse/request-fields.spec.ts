@@ -5,6 +5,8 @@ import {
 } from './request-fields';
 
 const complete = {
+  applicationCase: 'NO_REQUIERE_LICENCIA',
+  establishmentFunctions: ['COMERCIO', 'ALMACEN'],
   title: 'Local de prueba',
   description: 'Solicitud ITSE',
   applicantName: 'María Pérez',
@@ -26,6 +28,61 @@ const complete = {
 };
 
 describe('Request fields', () => {
+  it.each([
+    'NO_REQUIERE_LICENCIA',
+    'CERTIFICADO_NO_RENOVADO',
+    'MODIFICACION_AMPLIACION',
+  ])('allows application case %s', (applicationCase) => {
+    expect(() =>
+      validateRequestFields({ ...complete, applicationCase }, true),
+    ).not.toThrow();
+  });
+
+  it('keeps an empty application case and function selection in a draft', () => {
+    const fields = {
+      ...complete,
+      applicationCase: null,
+      establishmentFunctions: [],
+    };
+    expect(() => validateRequestFields(fields, false)).not.toThrow();
+    expect(() => validateRequestFields(fields, true)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('allows all eight functions together', () => {
+    expect(() =>
+      validateRequestFields(
+        {
+          ...complete,
+          establishmentFunctions: [
+            'ALMACEN',
+            'COMERCIO',
+            'EDUCACION',
+            'ENCUENTRO',
+            'HOSPEDAJE',
+            'INDUSTRIAL',
+            'OFICINAS_ADMINISTRATIVAS',
+            'SALUD',
+          ],
+        },
+        true,
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([[], ['COMERCIO', 'COMERCIO'], ['DESCONOCIDA'], ['comercio']])(
+    'rejects invalid function selection %j',
+    (...functions) => {
+      expect(() =>
+        validateRequestFields(
+          { ...complete, establishmentFunctions: functions as string[] },
+          true,
+        ),
+      ).toThrow(BadRequestException);
+    },
+  );
+
   it.each(['PROPIETARIO', 'REPRESENTANTE_LEGAL', 'CONDUCTOR_ADMINISTRADOR'])(
     'accepts applicant condition %s',
     (condition) => {
@@ -277,6 +334,7 @@ describe('Request fields', () => {
     ['establishmentRuc', '1234567890A'],
     ['applicantName', '   '],
     ['applicantCondition', 'ORGANIZADOR'],
+    ['applicationCase', 'OTRO'],
     ['applicantAddress', '   '],
     ['applicantAddress', 'a'.repeat(301)],
     ['title', 'a'.repeat(201)],

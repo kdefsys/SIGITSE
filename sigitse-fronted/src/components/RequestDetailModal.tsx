@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
+import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
 
 interface Props {
   requestId: number | null;
@@ -139,6 +140,18 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
             <section className="request-detail-section">
               <h3>Estado y plazo</h3>
               <dl className="request-detail-grid">
+                <div>
+                  <dt>Tipo de ITSE</dt>
+                  <dd>{itseProcedureLabel}</dd>
+                </div>
+                <div>
+                  <dt>Supuesto de aplicación</dt>
+                  <dd>{applicationCaseOptions.find((option) => option.value === request.applicationCase)?.label ?? 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Función del establecimiento</dt>
+                  <dd>{request.establishmentFunctions?.map((value) => establishmentFunctionOptions.find((option) => option.value === value)?.label ?? value).join(', ') || 'No registrada'}</dd>
+                </div>
                 <div>
                   <dt>Estado actual</dt>
                   <dd>{request.status}</dd>
