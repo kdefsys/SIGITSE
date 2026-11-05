@@ -237,6 +237,14 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{request.establishmentAddress ?? 'No registrada'}</dd>
                 </div>
                 <div>
+                  <dt>Referencia de dirección</dt>
+                  <dd>{request.establishmentReference || 'No registrada'}</dd>
+                </div>
+                <div>
+                  <dt>Localidad</dt>
+                  <dd>{request.establishmentLocality || 'No registrada'}</dd>
+                </div>
+                <div>
                   <dt>Distrito</dt>
                   <dd>{request.establishmentDistrict ?? 'No registrado'}</dd>
                 </div>

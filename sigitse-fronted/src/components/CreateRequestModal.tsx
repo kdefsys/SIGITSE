@@ -20,6 +20,8 @@ interface DraftFields {
   establishmentBusinessName: string;
   establishmentRuc: string;
   establishmentAddress: string;
+  establishmentReference: string;
+  establishmentLocality: string;
   establishmentDistrict: string;
   establishmentActivity: string;
   establishmentOpeningHours: string;
@@ -30,6 +32,7 @@ interface DraftFields {
 
 type FieldName = keyof DraftFields;
 type FieldErrors = Partial<Record<FieldName, string>>;
+const optionalFields: FieldName[] = ['establishmentRuc', 'establishmentReference', 'establishmentLocality'];
 
 const fieldLimits: Partial<Record<FieldName, number>> = {
   applicationCase: 32,
@@ -46,6 +49,8 @@ const fieldLimits: Partial<Record<FieldName, number>> = {
   establishmentBusinessName: 200,
   establishmentRuc: 11,
   establishmentAddress: 300,
+  establishmentReference: 300,
+  establishmentLocality: 100,
   establishmentDistrict: 100,
   establishmentActivity: 500,
   establishmentOpeningHours: 200,
@@ -87,6 +92,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     establishmentBusinessName: draft?.establishmentBusinessName ?? '',
     establishmentRuc: draft?.establishmentRuc ?? '',
     establishmentAddress: draft?.establishmentAddress ?? '',
+    establishmentReference: draft?.establishmentReference ?? '',
+    establishmentLocality: draft?.establishmentLocality ?? '',
     establishmentDistrict: draft ? draft.establishmentDistrict ?? '' : 'San Miguel',
     establishmentActivity: draft?.establishmentActivity ?? '',
     establishmentOpeningHours: draft?.establishmentOpeningHours ?? '',
@@ -164,7 +171,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
         errors.applicationCase = 'Selecciona un supuesto de aplicación válido.';
       }
       for (const name of Object.keys(values) as FieldName[]) {
-        if (!values[name] && name !== 'establishmentRuc') errors[name] = 'Completa este campo.';
+        if (!values[name] && !optionalFields.includes(name)) errors[name] = 'Completa este campo.';
       }
       if (values.applicantCondition && !['PROPIETARIO', 'REPRESENTANTE_LEGAL', 'CONDUCTOR_ADMINISTRADOR'].includes(values.applicantCondition)) {
         errors.applicantCondition = 'Selecciona una condición válida del solicitante.';
@@ -260,7 +267,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       id: `request-${name}`,
       name,
       value: fields[name],
-      required: name !== 'establishmentRuc',
+      required: !optionalFields.includes(name),
       'aria-invalid': Boolean(fieldErrors[name]),
       'aria-describedby': fieldErrors[name] ? `request-${name}-error` : undefined,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => changeField(name, e.target.value),
@@ -365,6 +372,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             </div>
             {field('establishmentOperatingFloors', 'Pisos o niveles donde funciona', 'text', 'Ej: Sótano, semisótano, planta baja, 1, 2')}
             {field('establishmentAddress', 'Dirección')}
+            {field('establishmentReference', 'Referencia de dirección (opcional)', 'text', 'Ej: Frente al parque, puerta azul')}
+            {field('establishmentLocality', 'Localidad (opcional)', 'text', 'Ej: Urbanización Maranga')}
             <div style={{ marginBottom: '1rem' }}>
               <h4>Ubicación del establecimiento</h4>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>

@@ -58,6 +58,8 @@ export class ItseService {
           establishmentBusinessName: dto.establishmentBusinessName,
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
+          establishmentReference: dto.establishmentReference,
+          establishmentLocality: dto.establishmentLocality,
           establishmentDistrict: dto.establishmentDistrict,
           establishmentActivity: dto.establishmentActivity,
           establishmentOpeningHours: dto.establishmentOpeningHours,
@@ -142,6 +144,12 @@ export class ItseService {
           ...(dto.establishmentAddress !== undefined
             ? { establishmentAddress: dto.establishmentAddress }
             : {}),
+          ...(dto.establishmentReference !== undefined
+            ? { establishmentReference: dto.establishmentReference }
+            : {}),
+          ...(dto.establishmentLocality !== undefined
+            ? { establishmentLocality: dto.establishmentLocality }
+            : {}),
           ...(dto.establishmentDistrict !== undefined
             ? { establishmentDistrict: dto.establishmentDistrict }
             : {}),
@@ -198,6 +206,8 @@ export class ItseService {
         establishmentBusinessName: true,
         establishmentRuc: true,
         establishmentAddress: true,
+        establishmentReference: true,
+        establishmentLocality: true,
         establishmentDistrict: true,
         establishmentActivity: true,
         establishmentOpeningHours: true,
@@ -267,6 +277,8 @@ export class ItseService {
           establishmentBusinessName: dto.establishmentBusinessName,
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
+          establishmentReference: dto.establishmentReference,
+          establishmentLocality: dto.establishmentLocality,
           establishmentDistrict: dto.establishmentDistrict,
           establishmentActivity: dto.establishmentActivity,
           establishmentOpeningHours: dto.establishmentOpeningHours,

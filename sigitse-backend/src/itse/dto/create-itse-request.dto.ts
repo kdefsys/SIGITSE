@@ -84,6 +84,14 @@ export class CreateItseRequestDto {
   @IsNotEmpty()
   establishmentAddress: string;
 
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentReference?: string;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentLocality?: string;
+
   @IsString()
   @IsNotEmpty()
   establishmentDistrict: string;

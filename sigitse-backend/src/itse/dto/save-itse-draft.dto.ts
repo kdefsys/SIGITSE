@@ -83,6 +83,14 @@ export class SaveItseDraftDto {
 
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
+  establishmentReference?: string;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentLocality?: string;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
   establishmentDistrict?: string;
 
   @ValidateIf((_dto, value: unknown) => value !== undefined)

@@ -25,6 +25,8 @@ const FIELD_LIMITS = {
   establishmentBusinessName: 200,
   establishmentRuc: 11,
   establishmentAddress: 300,
+  establishmentReference: 300,
+  establishmentLocality: 100,
   establishmentDistrict: 100,
   establishmentActivity: 500,
   establishmentOpeningHours: 200,
@@ -32,6 +34,12 @@ const FIELD_LIMITS = {
 } as const;
 
 type TextField = keyof typeof FIELD_LIMITS;
+const OPTIONAL_FIELDS = new Set<TextField>([
+  'applicantPhoneCountry',
+  'establishmentRuc',
+  'establishmentReference',
+  'establishmentLocality',
+]);
 type RequestFields = Partial<Record<TextField, string | null>> & {
   establishmentFunctions?: string[] | null;
   establishmentArea?: number | null;
@@ -104,12 +112,7 @@ export function validateRequestFields(
   for (const [name, limit] of Object.entries(FIELD_LIMITS)) {
     const key = name as TextField;
     const value = fields[key];
-    if (
-      complete &&
-      !value?.trim() &&
-      key !== 'applicantPhoneCountry' &&
-      key !== 'establishmentRuc'
-    )
+    if (complete && !value?.trim() && !OPTIONAL_FIELDS.has(key))
       errors[key] = 'Completa este campo.';
     if (value && value.length > limit)
       errors[key] = `Máximo ${limit} caracteres.`;

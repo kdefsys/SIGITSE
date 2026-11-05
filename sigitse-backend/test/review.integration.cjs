@@ -113,6 +113,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       establishmentBusinessName: 'Titular inicial',
       establishmentRuc: '00123456789',
       establishmentAddress: 'Av. Initial 456',
+      establishmentReference: 'Frente al parque',
+      establishmentLocality: 'Urbanización Maranga',
       establishmentDistrict: 'San Miguel',
       establishmentActivity: 'Venta de abarrotes',
       establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
@@ -140,6 +142,22 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.ok(drafts.body.some((x) => x.id === caseId));
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ establishmentReference: '', establishmentLocality: '' }).expect(200);
+    const clearedLocation = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
+    assert.equal(clearedLocation.body.establishmentReference, '');
+    assert.equal(clearedLocation.body.establishmentLocality, '');
+    assert.equal(clearedLocation.body.establishmentAddress, draftData.establishmentAddress);
+    for (const invalid of [
+      { establishmentReference: 'a'.repeat(301) },
+      { establishmentLocality: 'a'.repeat(101) },
+      { establishmentLocality: 123 },
+    ]) {
+      await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
+    }
+    const afterInvalidLocation = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
+    assert.equal(afterInvalidLocation.body.establishmentReference, '');
+    assert.equal(afterInvalidLocation.body.establishmentLocality, '');
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicationCase: null, establishmentFunctions: [] }).expect(200);
     const incompleteProcedure = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
@@ -267,6 +285,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentBusinessName: '  Titular editado  ',
         establishmentRuc: '',
         establishmentAddress: 'Av. Test 123',
+        establishmentReference: '  Frente al parque José de San Martín.  ',
+        establishmentLocality: '',
         establishmentDistrict: 'San Miguel',
         establishmentActivity: 'Venta de abarrotes',
         establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
@@ -284,6 +304,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.equal(submitted.body.status, 'PENDIENTE');
+    assert.equal(submitted.body.establishmentReference, 'Frente al parque José de San Martín.');
+    assert.equal(submitted.body.establishmentLocality, '');
     assert.equal(submitted.body.applicationCase, 'MODIFICACION_AMPLIACION');
     assert.deepEqual(submitted.body.establishmentFunctions, ['EDUCACION', 'OFICINAS_ADMINISTRATIVAS']);
     assert.equal(submitted.body.applicantName, 'Synthetic Applicant');
