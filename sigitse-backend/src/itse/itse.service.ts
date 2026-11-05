@@ -52,6 +52,11 @@ export class ItseService {
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
           establishmentDistrict: dto.establishmentDistrict,
+          establishmentActivity: dto.establishmentActivity,
+          establishmentOpeningHours: dto.establishmentOpeningHours,
+          establishmentArea: dto.establishmentArea,
+          establishmentFloorCount: dto.establishmentFloorCount,
+          establishmentOperatingFloors: dto.establishmentOperatingFloors,
           userId,
           status: RequestStatus.BORRADOR,
           startedAt: null,
@@ -121,6 +126,21 @@ export class ItseService {
           ...(dto.establishmentDistrict !== undefined
             ? { establishmentDistrict: dto.establishmentDistrict }
             : {}),
+          ...(dto.establishmentActivity !== undefined
+            ? { establishmentActivity: dto.establishmentActivity }
+            : {}),
+          ...(dto.establishmentOpeningHours !== undefined
+            ? { establishmentOpeningHours: dto.establishmentOpeningHours }
+            : {}),
+          ...(dto.establishmentArea !== undefined
+            ? { establishmentArea: dto.establishmentArea }
+            : {}),
+          ...(dto.establishmentFloorCount !== undefined
+            ? { establishmentFloorCount: dto.establishmentFloorCount }
+            : {}),
+          ...(dto.establishmentOperatingFloors !== undefined
+            ? { establishmentOperatingFloors: dto.establishmentOperatingFloors }
+            : {}),
         },
       });
       if (result.count === 0) {
@@ -156,6 +176,11 @@ export class ItseService {
         establishmentRuc: true,
         establishmentAddress: true,
         establishmentDistrict: true,
+        establishmentActivity: true,
+        establishmentOpeningHours: true,
+        establishmentArea: true,
+        establishmentFloorCount: true,
+        establishmentOperatingFloors: true,
       },
     });
     if (!draft) {
@@ -216,6 +241,11 @@ export class ItseService {
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
           establishmentDistrict: dto.establishmentDistrict,
+          establishmentActivity: dto.establishmentActivity,
+          establishmentOpeningHours: dto.establishmentOpeningHours,
+          establishmentArea: dto.establishmentArea,
+          establishmentFloorCount: dto.establishmentFloorCount,
+          establishmentOperatingFloors: dto.establishmentOperatingFloors,
           userId,
           startedAt,
           dueAt,

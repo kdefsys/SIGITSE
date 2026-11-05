@@ -80,6 +80,11 @@ describe('ItseService', () => {
       establishmentBusinessName: 'Comercio de prueba',
       establishmentAddress: 'Av. Example 123',
       establishmentDistrict: 'San Miguel',
+      establishmentActivity: 'Venta de abarrotes',
+      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+      establishmentArea: 85.75,
+      establishmentFloorCount: 3,
+      establishmentOperatingFloors: 'Sótano, 1, 2',
     };
     transactionMock.itseRequest.create.mockResolvedValue({
       id: 12,
@@ -188,6 +193,11 @@ describe('ItseService', () => {
       establishmentBusinessName: 'Comercio de prueba',
       establishmentAddress: 'Av. Example 123',
       establishmentDistrict: 'San Miguel',
+      establishmentActivity: 'Venta de abarrotes',
+      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+      establishmentArea: 85.75,
+      establishmentFloorCount: 3,
+      establishmentOperatingFloors: 'Sótano, 1, 2',
     });
 
     await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
@@ -211,6 +221,11 @@ describe('ItseService', () => {
         establishmentBusinessName: 'Comercio de prueba',
         establishmentAddress: 'Av. Example 123',
         establishmentDistrict: 'San Miguel',
+        establishmentActivity: 'Venta de abarrotes',
+        establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+        establishmentArea: 85.75,
+        establishmentFloorCount: 3,
+        establishmentOperatingFloors: 'Sótano, 1, 2',
       })
       .mockResolvedValueOnce({
         id: 21,
