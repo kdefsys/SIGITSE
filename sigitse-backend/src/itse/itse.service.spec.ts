@@ -3,7 +3,12 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
 import { ReviewAction } from './dto/review-itse.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { ApplicantCondition, Role } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+  Role,
+} from '@prisma/client';
 import {
   BadRequestException,
   ForbiddenException,
@@ -69,6 +74,8 @@ describe('ItseService', () => {
 
   it('creates a request using the authenticated user ID', async () => {
     const dto = {
+      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+      establishmentFunctions: [EstablishmentFunction.COMERCIO],
       title: 'Request',
       description: 'Details',
       applicantName: 'Maria Example',
@@ -184,6 +191,8 @@ describe('ItseService', () => {
   it('requires a valid applicant email before presenting a draft', async () => {
     prismaMock.itseRequest.findFirst.mockResolvedValue({
       id: 21,
+      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+      establishmentFunctions: [EstablishmentFunction.COMERCIO],
       title: 'Local',
       description: 'Inspección',
       applicantName: 'Maria Example',
@@ -214,6 +223,8 @@ describe('ItseService', () => {
     prismaMock.itseRequest.findFirst
       .mockResolvedValueOnce({
         id: 21,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
         description: 'Inspección',
         applicantName: 'Maria Example',
@@ -235,6 +246,8 @@ describe('ItseService', () => {
       })
       .mockResolvedValueOnce({
         id: 21,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
         description: 'Inspección',
         status: 'PENDIENTE',
@@ -311,6 +324,8 @@ describe('ItseService', () => {
     it('allows an administrado to consult their own request', async () => {
       prismaMock.itseRequest.findFirst.mockResolvedValue({
         id: requestId,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
         description: 'Inspección',
         status: 'PENDIENTE',
@@ -345,6 +360,8 @@ describe('ItseService', () => {
     it('allows an inspector to consult a request assigned to them', async () => {
       prismaMock.itseRequest.findFirst.mockResolvedValue({
         id: requestId,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
         description: 'Inspección',
         status: 'EN_REVISION',
@@ -376,6 +393,8 @@ describe('ItseService', () => {
     it('allows a funcionario to consult any request', async () => {
       prismaMock.itseRequest.findFirst.mockResolvedValue({
         id: requestId,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
         description: 'Inspección',
         status: 'PENDIENTE',

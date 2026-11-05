@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
-import { ApplicantCondition } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+} from '@prisma/client';
 import { isEmail } from 'class-validator';
 import {
   isSupportedCountry,
@@ -7,6 +11,7 @@ import {
 } from 'libphonenumber-js/max';
 
 const FIELD_LIMITS = {
+  applicationCase: 32,
   title: 200,
   description: 2000,
   applicantName: 200,
@@ -28,6 +33,7 @@ const FIELD_LIMITS = {
 
 type TextField = keyof typeof FIELD_LIMITS;
 type RequestFields = Partial<Record<TextField, string | null>> & {
+  establishmentFunctions?: string[] | null;
   establishmentArea?: number | null;
   establishmentFloorCount?: number | null;
 };
@@ -132,6 +138,30 @@ export function validateRequestFields(
     }
   }
   if (complete) {
+    if (
+      fields.applicationCase &&
+      !Object.values(ItseApplicationCase).some(
+        (value) => value === fields.applicationCase,
+      )
+    ) {
+      errors.applicationCase = 'Selecciona un supuesto de aplicación válido.';
+    }
+    const functions = fields.establishmentFunctions;
+    if (!functions?.length) {
+      errors.establishmentFunctions =
+        'Selecciona al menos una función del establecimiento.';
+    } else if (
+      !Array.isArray(functions) ||
+      new Set(functions).size !== functions.length ||
+      !functions.every((value) =>
+        Object.values(EstablishmentFunction).some(
+          (allowed) => allowed === value,
+        ),
+      )
+    ) {
+      errors.establishmentFunctions =
+        'Selecciona funciones válidas sin repetir.';
+    }
     if (
       fields.applicantCondition &&
       !Object.values(ApplicantCondition).some(

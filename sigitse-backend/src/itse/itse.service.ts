@@ -11,7 +11,10 @@ import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
-import { normalizeRequestFields, validateRequestFields } from './request-fields';
+import {
+  normalizeRequestFields,
+  validateRequestFields,
+} from './request-fields';
 import { calculateDueDate, dateOnlyUtc, limaDate } from './business-calendar';
 import {
   itseRequestResponseInclude,
@@ -40,6 +43,8 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          applicationCase: dto.applicationCase,
+          establishmentFunctions: dto.establishmentFunctions,
           title: dto.title ?? '',
           description: dto.description ?? '',
           applicantName: dto.applicantName,
@@ -94,6 +99,12 @@ export class ItseService {
       const result = await transaction.itseRequest.updateMany({
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
+          ...(dto.applicationCase !== undefined
+            ? { applicationCase: dto.applicationCase }
+            : {}),
+          ...(dto.establishmentFunctions !== undefined
+            ? { establishmentFunctions: dto.establishmentFunctions }
+            : {}),
           ...(dto.title !== undefined ? { title: dto.title } : {}),
           ...(dto.description !== undefined
             ? { description: dto.description }
@@ -172,6 +183,8 @@ export class ItseService {
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId, status: RequestStatus.BORRADOR },
       select: {
+        applicationCase: true,
+        establishmentFunctions: true,
         title: true,
         description: true,
         applicantName: true,
@@ -239,6 +252,8 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          applicationCase: dto.applicationCase,
+          establishmentFunctions: dto.establishmentFunctions,
           title: dto.title,
           description: dto.description,
           applicantName: dto.applicantName,

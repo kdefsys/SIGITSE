@@ -1,4 +1,7 @@
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
   IsEnum,
   IsInt,
   IsNumber,
@@ -8,9 +11,24 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { ApplicantCondition } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+} from '@prisma/client';
 
 export class SaveItseDraftDto {
+  @IsOptional()
+  @IsEnum(ItseApplicationCase)
+  applicationCase?: ItseApplicationCase | null;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ArrayUnique()
+  @IsEnum(EstablishmentFunction, { each: true })
+  establishmentFunctions?: EstablishmentFunction[];
+
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
   title?: string;

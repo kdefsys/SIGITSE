@@ -1,3 +1,5 @@
+import type { applicationCaseOptions, establishmentFunctionOptions } from '../itse-options';
+
 export const Role = {
   ADMINISTRADO: 'ADMINISTRADO',
   INSPECTOR: 'INSPECTOR',
@@ -63,6 +65,8 @@ export interface ItseHistoryEntry {
 }
 
 export interface ItseRequest {
+  applicationCase: (typeof applicationCaseOptions)[number]['value'] | null;
+  establishmentFunctions: (typeof establishmentFunctionOptions)[number]['value'][];
   id: number;
   title: string;
   status: RequestStatus;

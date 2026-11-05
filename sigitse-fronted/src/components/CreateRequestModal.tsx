@@ -3,8 +3,10 @@ import axios from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
+import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
 
 interface DraftFields {
+  applicationCase: string;
   title: string;
   description: string;
   applicantName: string;
@@ -30,6 +32,7 @@ type FieldName = keyof DraftFields;
 type FieldErrors = Partial<Record<FieldName, string>>;
 
 const fieldLimits: Partial<Record<FieldName, number>> = {
+  applicationCase: 32,
   title: 200,
   description: 2000,
   applicantName: 200,
@@ -68,6 +71,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     const country = draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
     const prefix = isSupportedCountry(country) ? `+${getCountryCallingCode(country)}` : '';
     return {
+    applicationCase: draft?.applicationCase ?? '',
     title: draft?.title ?? '',
     description: draft?.description ?? '',
     applicantName: draft?.applicantName ?? '',
@@ -91,6 +95,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     establishmentOperatingFloors: draft?.establishmentOperatingFloors ?? '',
     };
   });
+  const [establishmentFunctions, setEstablishmentFunctions] = useState<ItseRequest['establishmentFunctions']>(() => draft?.establishmentFunctions ?? []);
+  const [functionsError, setFunctionsError] = useState('');
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
   const [file, setFile] = useState<File | null>(null);
   const [documentUploaded, setDocumentUploaded] = useState(false);
@@ -133,6 +139,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       }
     }
     const errors: FieldErrors = {};
+    const selectedFunctionsError = present && !establishmentFunctions.length ? 'Selecciona al menos una función del establecimiento.' : '';
+    setFunctionsError(selectedFunctionsError);
     for (const name of Object.keys(values) as FieldName[]) {
       const limit = fieldLimits[name];
       if (limit !== undefined && values[name].length > limit) errors[name] = `Máximo ${limit} caracteres.`;
@@ -152,6 +160,9 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       }
     }
     if (present) {
+      if (values.applicationCase && !applicationCaseOptions.some((option) => option.value === values.applicationCase)) {
+        errors.applicationCase = 'Selecciona un supuesto de aplicación válido.';
+      }
       for (const name of Object.keys(values) as FieldName[]) {
         if (!values[name] && name !== 'establishmentRuc') errors[name] = 'Completa este campo.';
       }
@@ -193,12 +204,18 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       document.getElementById(`request-${firstError}`)?.focus();
       return;
     }
+    if (selectedFunctionsError) {
+      setError('Revisa los campos marcados.');
+      document.getElementById('request-functions-ALMACEN')?.focus();
+      return;
+    }
 
     setAction(present ? 'present' : 'draft');
     let id = savedDraftId;
     let saved = false;
     try {
-      const payload = { ...values, ...numericValues, applicantCondition: values.applicantCondition || null };
+      const payload = { ...values, ...numericValues, applicantCondition: values.applicantCondition || null,
+        applicationCase: values.applicationCase || null, establishmentFunctions };
       if (id) {
         await api.patch(`/itse/${id}/draft`, payload);
       } else {
@@ -221,11 +238,12 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       await onSuccess();
       onClose();
     } catch (err: unknown) {
-      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors }>(err)
+      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string } }>(err)
         ? err.response?.data
         : undefined;
       const message = response?.message;
       if (response?.errors) {
+        if (response.errors.establishmentFunctions) setFunctionsError(response.errors.establishmentFunctions);
         setFieldErrors(response.errors);
         document.getElementById(`request-${Object.keys(response.errors)[0]}`)?.focus();
       }
@@ -251,7 +269,12 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     return (
       <div style={{ marginBottom: '1rem', flex: 1, minWidth: 0 }}>
         <label htmlFor={props.id} style={labelStyle}>{label} {props.required && <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>}</label>
-        {name === 'applicantCondition'
+        {name === 'applicationCase'
+          ? <select {...props}>
+              <option value="">Selecciona una opción</option>
+              {applicationCaseOptions.map(({ value, label: optionLabel }) => <option key={value} value={value}>{optionLabel}</option>)}
+            </select>
+          : name === 'applicantCondition'
           ? <select {...props}>
               <option value="">Selecciona una opción</option>
               <option value="PROPIETARIO">Propietario</option>
@@ -276,6 +299,9 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
               inputMode={name === 'establishmentArea' ? 'decimal' : name === 'establishmentRuc' || name === 'establishmentFloorCount' ? 'numeric' : undefined}
               placeholder={placeholder} />}
         {fieldErrors[name] && <p id={`request-${name}-error`} style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.25rem' }}>{fieldErrors[name]}</p>}
+        {name === 'applicationCase' && <p style={{ color: '#64748b', fontSize: '0.85rem' }}>
+          {applicationCaseOptions.find((option) => option.value === fields.applicationCase)?.description}
+        </p>}
       </div>
     );
   };
@@ -292,6 +318,10 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
         </p>
         <form noValidate onSubmit={(e) => { e.preventDefault(); void save(true); }}>
           <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <h4>Datos del procedimiento</h4>
+            <label htmlFor="request-procedure-type" style={labelStyle}>Tipo de ITSE</label>
+            <input id="request-procedure-type" value={itseProcedureLabel} readOnly style={{ ...inputStyle, background: '#f1f5f9', marginBottom: '1rem' }} />
+            {field('applicationCase', 'Supuesto de aplicación')}
             {field('title', 'Nombre del establecimiento', 'text', 'Ej: Local Comercial A-102')}
             {field('description', 'Descripción de la solicitud')}
             <h4>Datos del solicitante</h4>
@@ -309,6 +339,22 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
               {field('applicantPhone', 'Número de teléfono', 'tel')}
             </div>
             <h4>Datos del establecimiento</h4>
+            <fieldset id="request-establishmentFunctions" aria-invalid={Boolean(functionsError)}
+              aria-describedby={functionsError ? 'request-functions-error' : undefined}
+              style={{ border: functionsError ? '1px solid #dc2626' : '1px solid #cbd5e1', borderRadius: '6px', marginBottom: '1rem', padding: '0.75rem' }}>
+              <legend style={labelStyle}>Función del establecimiento <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span></legend>
+              <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Puedes elegir más de una.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' }}>
+                {establishmentFunctionOptions.map(({ value, label }) => <label key={value} htmlFor={`request-functions-${value}`}>
+                  <input id={`request-functions-${value}`} type="checkbox" checked={establishmentFunctions.includes(value)}
+                    onChange={(event) => {
+                      setEstablishmentFunctions((current) => event.target.checked ? [...current, value] : current.filter((item) => item !== value));
+                      setFunctionsError('');
+                    }} /> {label}
+                </label>)}
+              </div>
+              {functionsError && <p id="request-functions-error" style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{functionsError}</p>}
+            </fieldset>
             {field('establishmentBusinessName', 'Razón social o nombre del titular')}
             {field('establishmentRuc', 'RUC (si corresponde)', 'text', '11 dígitos')}
             {field('establishmentActivity', 'Giro o actividades', 'text', 'Ej: Venta de abarrotes')}
