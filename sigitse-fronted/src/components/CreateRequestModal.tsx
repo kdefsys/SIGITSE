@@ -17,12 +17,17 @@ interface DraftFields {
   establishmentRuc: string;
   establishmentAddress: string;
   establishmentDistrict: string;
+  establishmentActivity: string;
+  establishmentOpeningHours: string;
+  establishmentArea: string;
+  establishmentFloorCount: string;
+  establishmentOperatingFloors: string;
 }
 
 type FieldName = keyof DraftFields;
 type FieldErrors = Partial<Record<FieldName, string>>;
 
-const fieldLimits: Record<FieldName, number> = {
+const fieldLimits: Partial<Record<FieldName, number>> = {
   title: 200,
   description: 2000,
   applicantName: 200,
@@ -35,6 +40,9 @@ const fieldLimits: Record<FieldName, number> = {
   establishmentRuc: 11,
   establishmentAddress: 300,
   establishmentDistrict: 100,
+  establishmentActivity: 500,
+  establishmentOpeningHours: 200,
+  establishmentOperatingFloors: 200,
 };
 
 const regionNames = new Intl.DisplayNames(['es'], { type: 'region' });
@@ -70,6 +78,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     establishmentRuc: draft?.establishmentRuc ?? '',
     establishmentAddress: draft?.establishmentAddress ?? '',
     establishmentDistrict: draft ? draft.establishmentDistrict ?? '' : 'San Miguel',
+    establishmentActivity: draft?.establishmentActivity ?? '',
+    establishmentOpeningHours: draft?.establishmentOpeningHours ?? '',
+    establishmentArea: draft?.establishmentArea == null ? '' : String(draft.establishmentArea),
+    establishmentFloorCount: draft?.establishmentFloorCount == null ? '' : String(draft.establishmentFloorCount),
+    establishmentOperatingFloors: draft?.establishmentOperatingFloors ?? '',
     };
   });
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
@@ -115,7 +128,22 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     }
     const errors: FieldErrors = {};
     for (const name of Object.keys(values) as FieldName[]) {
-      if (values[name].length > fieldLimits[name]) errors[name] = `Máximo ${fieldLimits[name]} caracteres.`;
+      const limit = fieldLimits[name];
+      if (limit !== undefined && values[name].length > limit) errors[name] = `Máximo ${limit} caracteres.`;
+    }
+    const numericValues = {
+      establishmentArea: values.establishmentArea === '' ? null : Number(values.establishmentArea),
+      establishmentFloorCount: values.establishmentFloorCount === '' ? null : Number(values.establishmentFloorCount),
+    };
+    for (const name of ['establishmentArea', 'establishmentFloorCount'] as const) {
+      const value = numericValues[name];
+      if (value != null && (!Number.isFinite(value) || (present && value <= 0))) {
+        errors[name] = name === 'establishmentArea' ? 'Ingresa un área mayor que cero.' : 'Ingresa un número entero mayor que cero.';
+      }
+      if (name === 'establishmentFloorCount' && value != null &&
+        (!Number.isInteger(value) || value < -2147483648 || value > 2147483647)) {
+        errors[name] = 'Ingresa un número entero de pisos válido.';
+      }
     }
     if (present) {
       for (const name of Object.keys(values) as FieldName[]) {
@@ -143,6 +171,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
         errors.applicantPhone = 'Ingresa un teléfono válido para el país seleccionado.';
       }
       if (values.establishmentDistrict !== 'San Miguel') errors.establishmentDistrict = 'Confirma que el establecimiento está en San Miguel, Lima.';
+      if (values.establishmentOperatingFloors && !values.establishmentOperatingFloors.split(',').every(
+        (floor) => /^(?:[1-9]\d*|planta baja|s[oó]tano(?: [1-9]\d*)?|semis[oó]tano(?: [1-9]\d*)?)$/i.test(floor.trim()),
+      )) {
+        errors.establishmentOperatingFloors = 'Separa con comas los pisos: sótano, semisótano, planta baja o números de piso.';
+      }
     }
     setFieldErrors(errors);
     const firstError = Object.keys(errors)[0];
@@ -156,10 +189,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     let id = savedDraftId;
     let saved = false;
     try {
+      const payload = { ...values, ...numericValues };
       if (id) {
-        await api.patch(`/itse/${id}/draft`, values);
+        await api.patch(`/itse/${id}/draft`, payload);
       } else {
-        const response = await api.post<ItseRequest>('/itse/drafts', values);
+        const response = await api.post<ItseRequest>('/itse/drafts', payload);
         id = response.data.id;
         setSavedDraftId(id);
       }
@@ -221,7 +255,10 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             </select>
           : name === 'description'
           ? <textarea {...props} placeholder={placeholder} style={{ ...props.style, minHeight: '90px', fontFamily: 'inherit' }} />
-          : <input {...props} type={type} inputMode={name === 'establishmentRuc' ? 'numeric' : undefined} placeholder={placeholder} />}
+          : <input {...props} type={type}
+              step={type === 'number' ? name === 'establishmentArea' ? 'any' : '1' : undefined}
+              inputMode={name === 'establishmentArea' ? 'decimal' : name === 'establishmentRuc' || name === 'establishmentFloorCount' ? 'numeric' : undefined}
+              placeholder={placeholder} />}
         {fieldErrors[name] && <p id={`request-${name}-error`} style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.25rem' }}>{fieldErrors[name]}</p>}
       </div>
     );
@@ -255,6 +292,13 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             <h4>Datos del establecimiento</h4>
             {field('establishmentBusinessName', 'Razón social o nombre del titular')}
             {field('establishmentRuc', 'RUC (si corresponde)', 'text', '11 dígitos')}
+            {field('establishmentActivity', 'Giro o actividades', 'text', 'Ej: Venta de abarrotes')}
+            {field('establishmentOpeningHours', 'Horario de atención', 'text', 'Ej: Lunes a sábado, 08:00 a 20:00')}
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              {field('establishmentArea', 'Área ocupada total (m²)', 'number', 'Ej: 85.5')}
+              {field('establishmentFloorCount', 'Número de pisos de la edificación', 'number', 'Ej: 3')}
+            </div>
+            {field('establishmentOperatingFloors', 'Pisos o niveles donde funciona', 'text', 'Ej: Sótano, semisótano, planta baja, 1, 2')}
             {field('establishmentAddress', 'Dirección')}
             <div style={{ marginBottom: '1rem' }}>
               <h4>Ubicación del establecimiento</h4>

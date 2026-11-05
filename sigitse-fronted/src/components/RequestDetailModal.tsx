@@ -188,6 +188,26 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{request.establishmentRuc || 'No registrado'}</dd>
                 </div>
                 <div>
+                  <dt>Giro o actividades</dt>
+                  <dd>{request.establishmentActivity || 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Horario de atención</dt>
+                  <dd>{request.establishmentOpeningHours || 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Área ocupada total</dt>
+                  <dd>{request.establishmentArea == null ? 'No registrada' : `${request.establishmentArea} m²`}</dd>
+                </div>
+                <div>
+                  <dt>Número de pisos de la edificación</dt>
+                  <dd>{request.establishmentFloorCount ?? 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Pisos o niveles donde funciona</dt>
+                  <dd>{request.establishmentOperatingFloors || 'No registrado'}</dd>
+                </div>
+                <div>
                   <dt>Dirección del establecimiento</dt>
                   <dd>{request.establishmentAddress ?? 'No registrada'}</dd>
                 </div>

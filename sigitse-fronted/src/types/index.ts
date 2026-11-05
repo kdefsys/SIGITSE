@@ -80,6 +80,11 @@ export interface ItseRequest {
   establishmentRuc: string | null;
   establishmentAddress: string | null;
   establishmentDistrict: string | null;
+  establishmentActivity: string | null;
+  establishmentOpeningHours: string | null;
+  establishmentArea: number | null;
+  establishmentFloorCount: number | null;
+  establishmentOperatingFloors: string | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment;
