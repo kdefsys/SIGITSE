@@ -1,4 +1,5 @@
 import {
+  IsEnum,
   IsInt,
   IsNumber,
   IsOptional,
@@ -7,6 +8,7 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
+import { ApplicantCondition } from '@prisma/client';
 
 export class SaveItseDraftDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
@@ -20,6 +22,14 @@ export class SaveItseDraftDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
   applicantName?: string;
+
+  @IsOptional()
+  @IsEnum(ApplicantCondition)
+  applicantCondition?: ApplicantCondition | null;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  applicantAddress?: string;
 
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()

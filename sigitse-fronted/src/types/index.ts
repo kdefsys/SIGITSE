@@ -71,6 +71,8 @@ export interface ItseRequest {
   startedAt: string | null;
   dueAt: string | null;
   applicantName: string | null;
+  applicantCondition: 'PROPIETARIO' | 'REPRESENTANTE_LEGAL' | 'CONDUCTOR_ADMINISTRADOR' | null;
+  applicantAddress: string | null;
   applicantDocumentType: string | null;
   applicantDocumentNumber: string | null;
   applicantEmail: string | null;

@@ -8,6 +8,8 @@ interface DraftFields {
   title: string;
   description: string;
   applicantName: string;
+  applicantCondition: string;
+  applicantAddress: string;
   applicantDocumentType: string;
   applicantDocumentNumber: string;
   applicantEmail: string;
@@ -31,6 +33,8 @@ const fieldLimits: Partial<Record<FieldName, number>> = {
   title: 200,
   description: 2000,
   applicantName: 200,
+  applicantCondition: 32,
+  applicantAddress: 300,
   applicantDocumentType: 3,
   applicantDocumentNumber: 20,
   applicantEmail: 254,
@@ -67,6 +71,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     title: draft?.title ?? '',
     description: draft?.description ?? '',
     applicantName: draft?.applicantName ?? '',
+    applicantCondition: draft?.applicantCondition ?? '',
+    applicantAddress: draft?.applicantAddress ?? '',
     applicantDocumentType: draft?.applicantDocumentType ?? '',
     applicantDocumentNumber: draft?.applicantDocumentNumber ?? '',
     applicantEmail: draft?.applicantEmail ?? '',
@@ -149,6 +155,9 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       for (const name of Object.keys(values) as FieldName[]) {
         if (!values[name] && name !== 'establishmentRuc') errors[name] = 'Completa este campo.';
       }
+      if (values.applicantCondition && !['PROPIETARIO', 'REPRESENTANTE_LEGAL', 'CONDUCTOR_ADMINISTRADOR'].includes(values.applicantCondition)) {
+        errors.applicantCondition = 'Selecciona una condición válida del solicitante.';
+      }
       if (values.establishmentRuc && !/^\d{11}$/.test(values.establishmentRuc)) {
         errors.establishmentRuc = 'El RUC debe tener 11 dígitos.';
       }
@@ -189,7 +198,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     let id = savedDraftId;
     let saved = false;
     try {
-      const payload = { ...values, ...numericValues };
+      const payload = { ...values, ...numericValues, applicantCondition: values.applicantCondition || null };
       if (id) {
         await api.patch(`/itse/${id}/draft`, payload);
       } else {
@@ -242,7 +251,14 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
     return (
       <div style={{ marginBottom: '1rem', flex: 1, minWidth: 0 }}>
         <label htmlFor={props.id} style={labelStyle}>{label} {props.required && <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>}</label>
-        {name === 'applicantPhoneCountry'
+        {name === 'applicantCondition'
+          ? <select {...props}>
+              <option value="">Selecciona una opción</option>
+              <option value="PROPIETARIO">Propietario</option>
+              <option value="REPRESENTANTE_LEGAL">Representante legal</option>
+              <option value="CONDUCTOR_ADMINISTRADOR">Conductor / administrador</option>
+            </select>
+          : name === 'applicantPhoneCountry'
           ? <select {...props}>
               {!isSupportedCountry(fields.applicantPhoneCountry) && <option value={fields.applicantPhoneCountry}>Selecciona un país</option>}
               {phoneCountries.map(({ code, name: countryName, prefix }) => <option key={code} value={code}>{countryName} ({prefix})</option>)}
@@ -279,7 +295,10 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             {field('title', 'Nombre del establecimiento', 'text', 'Ej: Local Comercial A-102')}
             {field('description', 'Descripción de la solicitud')}
             <h4>Datos del solicitante</h4>
+            {field('applicantCondition', 'Condición del solicitante')}
             {field('applicantName', 'Nombre completo')}
+            {field('applicantAddress', 'Domicilio del solicitante', 'text', 'Dirección completa, incluido el distrito')}
+            <p style={{ color: '#64748b', fontSize: '0.85rem' }}>El domicilio del solicitante puede estar fuera de San Miguel.</p>
             <div style={{ display: 'flex', gap: '0.75rem' }}>
               {field('applicantDocumentType', 'Tipo de documento')}
               {field('applicantDocumentNumber', 'Número de documento')}

@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
 import { ReviewAction } from './dto/review-itse.dto';
 import { PrismaService } from '../prisma/prisma.service';
-import { Role } from '@prisma/client';
+import { ApplicantCondition, Role } from '@prisma/client';
 import {
   BadRequestException,
   ForbiddenException,
@@ -72,6 +72,8 @@ describe('ItseService', () => {
       title: 'Request',
       description: 'Details',
       applicantName: 'Maria Example',
+      applicantCondition: ApplicantCondition.PROPIETARIO,
+      applicantAddress: 'Av. Prueba 123, Miraflores',
       applicantDocumentType: 'DNI',
       applicantDocumentNumber: '12345678',
       applicantEmail: 'maria@example.com',
@@ -185,6 +187,8 @@ describe('ItseService', () => {
       title: 'Local',
       description: 'Inspección',
       applicantName: 'Maria Example',
+      applicantCondition: ApplicantCondition.PROPIETARIO,
+      applicantAddress: 'Av. Prueba 123, Miraflores',
       applicantDocumentType: 'DNI',
       applicantDocumentNumber: '12345678',
       applicantEmail: 'not-an-email',
@@ -213,6 +217,8 @@ describe('ItseService', () => {
         title: 'Local',
         description: 'Inspección',
         applicantName: 'Maria Example',
+        applicantCondition: ApplicantCondition.PROPIETARIO,
+        applicantAddress: 'Av. Prueba 123, Miraflores',
         applicantDocumentType: 'DNI',
         applicantDocumentNumber: '12345678',
         applicantEmail: 'maria@example.com',

@@ -23,6 +23,12 @@ enum Role {
   ADMIN
 }
 
+enum ApplicantCondition {
+  PROPIETARIO
+  REPRESENTANTE_LEGAL
+  CONDUCTOR_ADMINISTRADOR
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
@@ -49,6 +55,8 @@ model ItseRequest {
   startedAt                    DateTime?            @default(now())
   dueAt                        DateTime?            @db.Date
   applicantName                String?
+  applicantCondition           ApplicantCondition?
+  applicantAddress             String?
   applicantDocumentType        String?
   applicantDocumentNumber      String?
   applicantEmail               String?
