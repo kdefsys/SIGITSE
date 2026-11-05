@@ -89,6 +89,8 @@ export interface ItseRequestResponseDto {
   establishmentBusinessName: string | null;
   establishmentRuc: string | null;
   establishmentAddress: string | null;
+  establishmentReference: string | null;
+  establishmentLocality: string | null;
   establishmentDistrict: string | null;
   establishmentActivity: string | null;
   establishmentOpeningHours: string | null;
@@ -128,6 +130,8 @@ export function toItseRequestResponseDto(
     establishmentBusinessName: request.establishmentBusinessName,
     establishmentRuc: request.establishmentRuc,
     establishmentAddress: request.establishmentAddress,
+    establishmentReference: request.establishmentReference,
+    establishmentLocality: request.establishmentLocality,
     establishmentDistrict: request.establishmentDistrict,
     establishmentActivity: request.establishmentActivity,
     establishmentOpeningHours: request.establishmentOpeningHours,

@@ -28,6 +28,56 @@ const complete = {
 };
 
 describe('Request fields', () => {
+  it('allows submitting without a locality or address reference', () => {
+    expect(() => validateRequestFields(complete, true)).not.toThrow();
+    expect(() =>
+      validateRequestFields(
+        { ...complete, establishmentReference: '', establishmentLocality: '' },
+        true,
+      ),
+    ).not.toThrow();
+    expect(() =>
+      validateRequestFields(
+        {
+          ...complete,
+          establishmentReference: null,
+          establishmentLocality: null,
+        },
+        true,
+      ),
+    ).not.toThrow();
+  });
+
+  it('trims optional location details without changing accents or punctuation', () => {
+    const fields = normalizeRequestFields({
+      ...complete,
+      establishmentReference:
+        '  Frente al parque José de San Martín, puerta azul.  ',
+      establishmentLocality: '  Urbanización Maranga  ',
+    });
+    expect(fields.establishmentReference).toBe(
+      'Frente al parque José de San Martín, puerta azul.',
+    );
+    expect(fields.establishmentLocality).toBe('Urbanización Maranga');
+    expect(() => validateRequestFields(fields, true)).not.toThrow();
+  });
+
+  it.each([
+    ['establishmentReference', 301],
+    ['establishmentLocality', 101],
+  ])(
+    'rejects an excessive length in %s for drafts and submissions',
+    (field, length) => {
+      const fields = { ...complete, [field]: 'a'.repeat(length as number) };
+      expect(() => validateRequestFields(fields, false)).toThrow(
+        BadRequestException,
+      );
+      expect(() => validateRequestFields(fields, true)).toThrow(
+        BadRequestException,
+      );
+    },
+  );
+
   it.each([
     'NO_REQUIERE_LICENCIA',
     'CERTIFICADO_NO_RENOVADO',

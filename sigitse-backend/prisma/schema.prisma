@@ -84,6 +84,8 @@ model ItseRequest {
   establishmentBusinessName    String?
   establishmentRuc             String?                 @db.VarChar(11)
   establishmentAddress         String?
+  establishmentReference       String?
+  establishmentLocality        String?
   establishmentDistrict        String?
   establishmentActivity        String?
   establishmentOpeningHours    String?

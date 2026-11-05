@@ -85,6 +85,8 @@ export interface ItseRequest {
   establishmentBusinessName: string | null;
   establishmentRuc: string | null;
   establishmentAddress: string | null;
+  establishmentReference: string | null;
+  establishmentLocality: string | null;
   establishmentDistrict: string | null;
   establishmentActivity: string | null;
   establishmentOpeningHours: string | null;
