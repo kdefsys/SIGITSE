@@ -110,6 +110,11 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       establishmentRuc: '00123456789',
       establishmentAddress: 'Av. Initial 456',
       establishmentDistrict: 'San Miguel',
+      establishmentActivity: 'Venta de abarrotes',
+      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+      establishmentArea: 85.75,
+      establishmentFloorCount: 3,
+      establishmentOperatingFloors: 'Sótano, 1, 2',
     };
     const created = await api
       .post('/itse/drafts')
@@ -131,6 +136,27 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.ok(drafts.body.some((x) => x.id === caseId));
+    await api
+      .patch(`/itse/${caseId}/draft`)
+      .auth(owner, { type: 'bearer' })
+      .send({ establishmentArea: null, establishmentFloorCount: null })
+      .expect(200);
+    const incompleteEstablishment = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
+    assert.equal(incompleteEstablishment.body.establishmentArea, null);
+    assert.equal(incompleteEstablishment.body.establishmentFloorCount, null);
+    assert.equal(incompleteEstablishment.body.establishmentActivity, draftData.establishmentActivity);
+    const rejectedIncomplete = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    assert.ok(rejectedIncomplete.body.errors.establishmentArea);
+    assert.ok(rejectedIncomplete.body.errors.establishmentFloorCount);
+    for (const invalid of [
+      { establishmentArea: '85.5' },
+      { establishmentFloorCount: 1.5 },
+      { establishmentFloorCount: 2147483648 },
+    ]) {
+      await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
+    }
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ establishmentArea: draftData.establishmentArea, establishmentFloorCount: draftData.establishmentFloorCount }).expect(200);
     await api
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
@@ -157,6 +183,12 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       { establishmentBusinessName: '   ' },
       { establishmentRuc: '123' },
       { establishmentRuc: '1234567890A' },
+      { establishmentActivity: '   ' },
+      { establishmentOpeningHours: '   ' },
+      { establishmentArea: 0 },
+      { establishmentArea: -1 },
+      { establishmentFloorCount: 0 },
+      { establishmentOperatingFloors: '1,,2' },
     ]) {
       const field = Object.keys(invalid)[0];
       const rejected = await api
@@ -193,6 +225,11 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentRuc: '',
         establishmentAddress: 'Av. Test 123',
         establishmentDistrict: 'San Miguel',
+        establishmentActivity: 'Venta de abarrotes',
+        establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+        establishmentArea: 123.45,
+        establishmentFloorCount: 4,
+        establishmentOperatingFloors: ' Semisótano,1, 2 ',
       })
       .expect(200);
     await api
@@ -212,6 +249,9 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     assert.equal(submitted.body.applicantPhoneCountry, 'PE');
     assert.equal(submitted.body.establishmentBusinessName, 'Titular editado');
     assert.equal(submitted.body.establishmentRuc, '');
+    assert.equal(submitted.body.establishmentArea, 123.45);
+    assert.equal(submitted.body.establishmentFloorCount, 4);
+    assert.equal(submitted.body.establishmentOperatingFloors, 'Semisótano, 1, 2');
     assert.ok(submitted.body.startedAt);
     assert.ok(submitted.body.dueAt);
     await api.get('/itse').auth(admin, { type: 'bearer' }).expect(403);

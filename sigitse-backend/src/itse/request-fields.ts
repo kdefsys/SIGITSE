@@ -4,7 +4,6 @@ import {
   isSupportedCountry,
   parsePhoneNumberFromString,
 } from 'libphonenumber-js/max';
-import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 
 const FIELD_LIMITS = {
   title: 200,
@@ -19,9 +18,16 @@ const FIELD_LIMITS = {
   establishmentRuc: 11,
   establishmentAddress: 300,
   establishmentDistrict: 100,
+  establishmentActivity: 500,
+  establishmentOpeningHours: 200,
+  establishmentOperatingFloors: 200,
 } as const;
 
-type RequestFields = Partial<Record<keyof SaveItseDraftDto, string | null>>;
+type TextField = keyof typeof FIELD_LIMITS;
+type RequestFields = Partial<Record<TextField, string | null>> & {
+  establishmentArea?: number | null;
+  establishmentFloorCount?: number | null;
+};
 
 export function normalizeRequestFields<T extends RequestFields>(fields: T): T {
   const normalized = Object.fromEntries(
@@ -71,6 +77,13 @@ export function normalizeRequestFields<T extends RequestFields>(fields: T): T {
   if (normalized.establishmentDistrict?.toLowerCase() === 'san miguel') {
     normalized.establishmentDistrict = 'San Miguel';
   }
+  if (normalized.establishmentOperatingFloors) {
+    normalized.establishmentOperatingFloors =
+      normalized.establishmentOperatingFloors
+        .split(',')
+        .map((floor) => floor.trim())
+        .join(', ');
+  }
   return normalized;
 }
 
@@ -78,9 +91,9 @@ export function validateRequestFields(
   fields: RequestFields,
   complete: boolean,
 ) {
-  const errors: Partial<Record<keyof SaveItseDraftDto, string>> = {};
+  const errors: Partial<Record<keyof RequestFields, string>> = {};
   for (const [name, limit] of Object.entries(FIELD_LIMITS)) {
-    const key = name as keyof SaveItseDraftDto;
+    const key = name as TextField;
     const value = fields[key];
     if (
       complete &&
@@ -92,7 +105,43 @@ export function validateRequestFields(
     if (value && value.length > limit)
       errors[key] = `Máximo ${limit} caracteres.`;
   }
+  for (const name of [
+    'establishmentArea',
+    'establishmentFloorCount',
+  ] as const) {
+    const value = fields[name];
+    if (complete && value == null) errors[name] = 'Completa este campo.';
+    if (
+      value != null &&
+      (!Number.isFinite(value) || (complete && value <= 0))
+    ) {
+      errors[name] =
+        name === 'establishmentArea'
+          ? 'Ingresa un área mayor que cero.'
+          : 'Ingresa un número entero mayor que cero.';
+    }
+    if (
+      name === 'establishmentFloorCount' &&
+      value != null &&
+      (!Number.isInteger(value) || value < -2147483648 || value > 2147483647)
+    ) {
+      errors[name] = 'Ingresa un número entero de pisos válido.';
+    }
+  }
   if (complete) {
+    if (
+      fields.establishmentOperatingFloors &&
+      !fields.establishmentOperatingFloors
+        .split(',')
+        .every((floor) =>
+          /^(?:[1-9]\d*|planta baja|s[oó]tano(?: [1-9]\d*)?|semis[oó]tano(?: [1-9]\d*)?)$/i.test(
+            floor.trim(),
+          ),
+        )
+    ) {
+      errors.establishmentOperatingFloors =
+        'Separa con comas los pisos: sótano, semisótano, planta baja o números de piso.';
+    }
     if (fields.establishmentRuc && !/^\d{11}$/.test(fields.establishmentRuc)) {
       errors.establishmentRuc = 'El RUC debe tener 11 dígitos.';
     }

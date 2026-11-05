@@ -81,6 +81,11 @@ export interface ItseRequestResponseDto {
   establishmentRuc: string | null;
   establishmentAddress: string | null;
   establishmentDistrict: string | null;
+  establishmentActivity: string | null;
+  establishmentOpeningHours: string | null;
+  establishmentArea: number | null;
+  establishmentFloorCount: number | null;
+  establishmentOperatingFloors: string | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -111,6 +116,11 @@ export function toItseRequestResponseDto(
     establishmentRuc: request.establishmentRuc,
     establishmentAddress: request.establishmentAddress,
     establishmentDistrict: request.establishmentDistrict,
+    establishmentActivity: request.establishmentActivity,
+    establishmentOpeningHours: request.establishmentOpeningHours,
+    establishmentArea: request.establishmentArea,
+    establishmentFloorCount: request.establishmentFloorCount,
+    establishmentOperatingFloors: request.establishmentOperatingFloors,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

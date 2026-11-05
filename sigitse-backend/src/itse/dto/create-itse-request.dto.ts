@@ -1,4 +1,13 @@
-import { IsEmail, IsNotEmpty, IsString, ValidateIf } from 'class-validator';
+import {
+  IsEmail,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsString,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 
 export class CreateItseRequestDto {
@@ -51,4 +60,24 @@ export class CreateItseRequestDto {
   @IsString()
   @IsNotEmpty()
   establishmentDistrict: string;
+
+  @IsString()
+  @IsNotEmpty()
+  establishmentActivity: string;
+
+  @IsString()
+  @IsNotEmpty()
+  establishmentOpeningHours: string;
+
+  @IsNumber()
+  establishmentArea: number;
+
+  @IsInt()
+  @Min(-2147483648)
+  @Max(2147483647)
+  establishmentFloorCount: number;
+
+  @IsString()
+  @IsNotEmpty()
+  establishmentOperatingFloors: string;
 }

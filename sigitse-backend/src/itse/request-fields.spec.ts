@@ -16,9 +16,83 @@ const complete = {
   establishmentBusinessName: 'Comercio de prueba',
   establishmentAddress: 'Av. Ejemplo 123',
   establishmentDistrict: 'San Miguel',
+  establishmentActivity: 'Venta de abarrotes',
+  establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+  establishmentArea: 85.75,
+  establishmentFloorCount: 3,
+  establishmentOperatingFloors: 'Sótano, 1, 2',
 };
 
 describe('Request fields', () => {
+  it('keeps numeric fields empty in an incomplete draft and requires them on submission', () => {
+    const fields = {
+      ...complete,
+      establishmentArea: null,
+      establishmentFloorCount: null,
+    };
+    expect(() => validateRequestFields(fields, false)).not.toThrow();
+    expect(() => validateRequestFields(fields, true)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('trims text and structures levels without changing a decimal area', () => {
+    const fields = normalizeRequestFields({
+      ...complete,
+      establishmentActivity: '  Venta de abarrotes  ',
+      establishmentOpeningHours: '  Horario variable: 08:00 a 20:00  ',
+      establishmentOperatingFloors: ' Sótano , 1,2 ',
+    });
+    expect(fields.establishmentActivity).toBe('Venta de abarrotes');
+    expect(fields.establishmentOpeningHours).toBe(
+      'Horario variable: 08:00 a 20:00',
+    );
+    expect(fields.establishmentOperatingFloors).toBe('Sótano, 1, 2');
+    expect(fields.establishmentArea).toBe(85.75);
+    expect(() => validateRequestFields(fields, true)).not.toThrow();
+  });
+
+  it.each([
+    'Sótano',
+    'Semisótano, planta baja, 1, 2',
+    'Sótano 2, Sótano 1, 1',
+    '1, 2',
+  ])('allows the levels %s', (levels) => {
+    expect(() =>
+      validateRequestFields(
+        { ...complete, establishmentOperatingFloors: levels },
+        true,
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['establishmentArea', 0],
+    ['establishmentArea', -1],
+    ['establishmentArea', NaN],
+    ['establishmentArea', Infinity],
+    ['establishmentFloorCount', 0],
+    ['establishmentFloorCount', -1],
+    ['establishmentFloorCount', 1.5],
+    ['establishmentFloorCount', 2147483648],
+  ])('rejects invalid numeric field %s on submission', (field, value) => {
+    expect(() =>
+      validateRequestFields({ ...complete, [field]: value }, true),
+    ).toThrow(BadRequestException);
+  });
+
+  it.each(['1,,2', '0', '-1', '1.5', 'primer piso'])(
+    'rejects invalid level notation %s',
+    (levels) => {
+      expect(() =>
+        validateRequestFields(
+          { ...complete, establishmentOperatingFloors: levels },
+          true,
+        ),
+      ).toThrow(BadRequestException);
+    },
+  );
+
   it('allows submitting without a RUC when it does not apply', () => {
     expect(() => validateRequestFields(complete, true)).not.toThrow();
     expect(() =>

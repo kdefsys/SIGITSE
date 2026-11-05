@@ -1,4 +1,12 @@
-import { IsString, ValidateIf } from 'class-validator';
+import {
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class SaveItseDraftDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
@@ -48,4 +56,26 @@ export class SaveItseDraftDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
   establishmentDistrict?: string;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentActivity?: string;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentOpeningHours?: string;
+
+  @IsOptional()
+  @IsNumber()
+  establishmentArea?: number | null;
+
+  @IsOptional()
+  @IsInt()
+  @Min(-2147483648)
+  @Max(2147483647)
+  establishmentFloorCount?: number | null;
+
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsString()
+  establishmentOperatingFloors?: string;
 }
