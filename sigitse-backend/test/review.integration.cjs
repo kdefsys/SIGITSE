@@ -101,6 +101,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       title: 'Regression test',
       description: 'Synthetic data only',
       applicantName: 'Initial Applicant',
+      applicantCondition: 'PROPIETARIO',
+      applicantAddress: 'Av. Prueba 123, Miraflores',
       applicantDocumentType: 'DNI',
       applicantDocumentNumber: '87654321',
       applicantEmail: 'initial@example.test',
@@ -136,6 +138,19 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .expect(200);
     assert.ok(drafts.body.some((x) => x.id === caseId));
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ applicantCondition: null, applicantAddress: '' }).expect(200);
+    const incompleteApplicant = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
+    assert.equal(incompleteApplicant.body.applicantCondition, null);
+    assert.equal(incompleteApplicant.body.applicantAddress, '');
+    const rejectedApplicant = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    assert.ok(rejectedApplicant.body.errors.applicantCondition);
+    assert.ok(rejectedApplicant.body.errors.applicantAddress);
+    for (const invalid of [{ applicantCondition: 'OTRO' }, { applicantCondition: 7 }, { applicantAddress: 123 }]) {
+      await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
+    }
+    await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
+      .send({ applicantCondition: draftData.applicantCondition, applicantAddress: draftData.applicantAddress }).expect(200);
     await api
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
@@ -184,6 +199,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       { establishmentRuc: '123' },
       { establishmentRuc: '1234567890A' },
       { establishmentActivity: '   ' },
+      { applicantAddress: '   ' },
       { establishmentOpeningHours: '   ' },
       { establishmentArea: 0 },
       { establishmentArea: -1 },
@@ -217,6 +233,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .auth(owner, { type: 'bearer' })
       .send({
         applicantName: '  Synthetic Applicant  ',
+        applicantCondition: 'REPRESENTANTE_LEGAL',
+        applicantAddress: '  Av. Ejemplo 45, Miraflores  ',
         applicantDocumentType: ' dni ',
         applicantDocumentNumber: ' 00123456 ',
         applicantEmail: '  SYNTHETIC@EXAMPLE.TEST  ',
@@ -242,6 +260,8 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .expect(200);
     assert.equal(submitted.body.status, 'PENDIENTE');
     assert.equal(submitted.body.applicantName, 'Synthetic Applicant');
+    assert.equal(submitted.body.applicantCondition, 'REPRESENTANTE_LEGAL');
+    assert.equal(submitted.body.applicantAddress, 'Av. Ejemplo 45, Miraflores');
     assert.equal(submitted.body.applicantDocumentType, 'DNI');
     assert.equal(submitted.body.applicantDocumentNumber, '00123456');
     assert.equal(submitted.body.applicantEmail, 'synthetic@example.test');

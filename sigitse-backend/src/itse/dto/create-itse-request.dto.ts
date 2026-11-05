@@ -1,4 +1,5 @@
 import {
+  IsEnum,
   IsEmail,
   IsInt,
   IsNotEmpty,
@@ -9,6 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { ApplicantCondition } from '@prisma/client';
 
 export class CreateItseRequestDto {
   @IsString()
@@ -22,6 +24,13 @@ export class CreateItseRequestDto {
   @IsString()
   @IsNotEmpty()
   applicantName: string;
+
+  @IsEnum(ApplicantCondition)
+  applicantCondition: ApplicantCondition;
+
+  @IsString()
+  @IsNotEmpty()
+  applicantAddress: string;
 
   @IsString()
   @IsNotEmpty()

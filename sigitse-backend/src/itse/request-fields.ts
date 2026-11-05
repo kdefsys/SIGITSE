@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { ApplicantCondition } from '@prisma/client';
 import { isEmail } from 'class-validator';
 import {
   isSupportedCountry,
@@ -9,6 +10,8 @@ const FIELD_LIMITS = {
   title: 200,
   description: 2000,
   applicantName: 200,
+  applicantCondition: 32,
+  applicantAddress: 300,
   applicantDocumentType: 3,
   applicantDocumentNumber: 20,
   applicantEmail: 254,
@@ -129,6 +132,15 @@ export function validateRequestFields(
     }
   }
   if (complete) {
+    if (
+      fields.applicantCondition &&
+      !Object.values(ApplicantCondition).some(
+        (condition) => condition === fields.applicantCondition,
+      )
+    ) {
+      errors.applicantCondition =
+        'Selecciona una condición válida del solicitante.';
+    }
     if (
       fields.establishmentOperatingFloors &&
       !fields.establishmentOperatingFloors

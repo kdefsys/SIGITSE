@@ -43,6 +43,8 @@ export class ItseService {
           title: dto.title ?? '',
           description: dto.description ?? '',
           applicantName: dto.applicantName,
+          applicantCondition: dto.applicantCondition,
+          applicantAddress: dto.applicantAddress,
           applicantDocumentType: dto.applicantDocumentType,
           applicantDocumentNumber: dto.applicantDocumentNumber,
           applicantEmail: dto.applicantEmail,
@@ -98,6 +100,12 @@ export class ItseService {
             : {}),
           ...(dto.applicantName !== undefined
             ? { applicantName: dto.applicantName }
+            : {}),
+          ...(dto.applicantCondition !== undefined
+            ? { applicantCondition: dto.applicantCondition }
+            : {}),
+          ...(dto.applicantAddress !== undefined
+            ? { applicantAddress: dto.applicantAddress }
             : {}),
           ...(dto.applicantDocumentType !== undefined
             ? { applicantDocumentType: dto.applicantDocumentType }
@@ -167,6 +175,8 @@ export class ItseService {
         title: true,
         description: true,
         applicantName: true,
+        applicantCondition: true,
+        applicantAddress: true,
         applicantDocumentType: true,
         applicantDocumentNumber: true,
         applicantEmail: true,
@@ -232,6 +242,8 @@ export class ItseService {
           title: dto.title,
           description: dto.description,
           applicantName: dto.applicantName,
+          applicantCondition: dto.applicantCondition,
+          applicantAddress: dto.applicantAddress,
           applicantDocumentType: dto.applicantDocumentType,
           applicantDocumentNumber: dto.applicantDocumentNumber,
           applicantEmail: dto.applicantEmail,

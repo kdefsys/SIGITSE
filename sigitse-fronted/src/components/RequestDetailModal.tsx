@@ -164,6 +164,18 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{request.applicantName ?? 'No registrado'}</dd>
                 </div>
                 <div>
+                  <dt>Condición del solicitante</dt>
+                  <dd>{request.applicantCondition ? {
+                    PROPIETARIO: 'Propietario',
+                    REPRESENTANTE_LEGAL: 'Representante legal',
+                    CONDUCTOR_ADMINISTRADOR: 'Conductor / administrador',
+                  }[request.applicantCondition] : 'No registrada'}</dd>
+                </div>
+                <div>
+                  <dt>Domicilio del solicitante</dt>
+                  <dd>{request.applicantAddress || 'No registrado'}</dd>
+                </div>
+                <div>
                   <dt>Documento</dt>
                   <dd>
                     {request.applicantDocumentType && request.applicantDocumentNumber

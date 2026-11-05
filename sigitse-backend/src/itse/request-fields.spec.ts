@@ -8,6 +8,8 @@ const complete = {
   title: 'Local de prueba',
   description: 'Solicitud ITSE',
   applicantName: 'María Pérez',
+  applicantCondition: 'PROPIETARIO',
+  applicantAddress: 'Av. Prueba 123, Miraflores',
   applicantDocumentType: 'DNI',
   applicantDocumentNumber: '00123456',
   applicantEmail: 'maria@example.com',
@@ -24,6 +26,40 @@ const complete = {
 };
 
 describe('Request fields', () => {
+  it.each(['PROPIETARIO', 'REPRESENTANTE_LEGAL', 'CONDUCTOR_ADMINISTRADOR'])(
+    'accepts applicant condition %s',
+    (condition) => {
+      expect(() =>
+        validateRequestFields(
+          { ...complete, applicantCondition: condition },
+          true,
+        ),
+      ).not.toThrow();
+    },
+  );
+
+  it('allows an incomplete applicant in a draft and requires condition and address on submission', () => {
+    const fields = {
+      ...complete,
+      applicantCondition: null,
+      applicantAddress: '',
+    };
+    expect(() => validateRequestFields(fields, false)).not.toThrow();
+    expect(() => validateRequestFields(fields, true)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('trims the applicant address and allows a district outside San Miguel', () => {
+    const fields = normalizeRequestFields({
+      ...complete,
+      applicantAddress: '  Av. Ejemplo 45, Miraflores  ',
+    });
+    expect(fields.applicantAddress).toBe('Av. Ejemplo 45, Miraflores');
+    expect(fields.establishmentDistrict).toBe('San Miguel');
+    expect(() => validateRequestFields(fields, true)).not.toThrow();
+  });
+
   it('keeps numeric fields empty in an incomplete draft and requires them on submission', () => {
     const fields = {
       ...complete,
@@ -240,6 +276,9 @@ describe('Request fields', () => {
     ['establishmentRuc', '123456789012'],
     ['establishmentRuc', '1234567890A'],
     ['applicantName', '   '],
+    ['applicantCondition', 'ORGANIZADOR'],
+    ['applicantAddress', '   '],
+    ['applicantAddress', 'a'.repeat(301)],
     ['title', 'a'.repeat(201)],
   ])('rejects invalid %s with an error for that field', (field, value) => {
     try {

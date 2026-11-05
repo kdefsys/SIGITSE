@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { ApplicantCondition, Prisma } from '@prisma/client';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -72,6 +72,8 @@ export interface ItseRequestResponseDto {
   startedAt: Date | null;
   dueAt: Date | null;
   applicantName: string | null;
+  applicantCondition: ApplicantCondition | null;
+  applicantAddress: string | null;
   applicantDocumentType: string | null;
   applicantDocumentNumber: string | null;
   applicantEmail: string | null;
@@ -107,6 +109,8 @@ export function toItseRequestResponseDto(
     startedAt: request.startedAt,
     dueAt: request.dueAt,
     applicantName: request.applicantName,
+    applicantCondition: request.applicantCondition,
+    applicantAddress: request.applicantAddress,
     applicantDocumentType: request.applicantDocumentType,
     applicantDocumentNumber: request.applicantDocumentNumber,
     applicantEmail: request.applicantEmail,
