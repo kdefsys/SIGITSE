@@ -23,6 +23,14 @@ describe('AppController (e2e)', () => {
       .expect('Hello World!');
   });
 
+  it('/itse (GET) requires authentication', () => {
+    return request(app.getHttpServer()).get('/itse').expect(401);
+  });
+
+  it('/itse (POST) requires authentication', () => {
+    return request(app.getHttpServer()).post('/itse').send({}).expect(401);
+  });
+
   afterEach(async () => {
     await app.close();
   });
