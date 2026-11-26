@@ -29,6 +29,32 @@ npm run dev
 
 Portal: http://localhost:5173. API: http://localhost:3000.
 
+## API REST
+
+La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consultarlos o modificarlos. Las rutas protegidas requieren el encabezado `Authorization: Bearer <token>` obtenido en `/auth/login`.
+
+| Método | Ruta | Acceso | Propósito |
+| --- | --- | --- | --- |
+| `POST` | `/auth/register` | Público | Registrar una cuenta |
+| `POST` | `/auth/login` | Público | Iniciar sesión y obtener un token |
+| `GET` | `/itse` | Administrado, funcionario o inspector | Listar solicitudes según el rol |
+| `POST` | `/itse` | Administrado | Crear una solicitud |
+| `GET` | `/itse/:id` | Administrado, funcionario o inspector | Consultar una solicitud |
+| `GET`, `POST` | `/itse/drafts` | Administrado | Listar o crear borradores |
+| `PATCH` | `/itse/:id/draft` | Administrado | Editar un borrador |
+| `POST` | `/itse/:id/submit` | Administrado | Presentar un borrador |
+| `GET` | `/itse/inspectors` | Funcionario | Consultar inspectores |
+| `POST` | `/itse/:id/upload` | Administrado | Cargar un documento |
+| `GET` | `/itse/:id/documents/:documentId/download` | Administrado, funcionario o inspector | Descargar un documento |
+| `PATCH` | `/itse/:id/review` | Funcionario | Revisar una solicitud |
+| `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |
+| `POST` | `/itse/:id/payment` | Administrado | Registrar un pago |
+| `GET` | `/admin/dashboard` | Administrador | Consultar el panel de administración |
+| `GET` | `/admin/users` | Administrador | Listar usuarios |
+| `PATCH` | `/admin/users/:id/role` | Administrador | Cambiar el rol de un usuario |
+
+Las rutas de transición como `/submit` y `/review` representan acciones del flujo de trabajo sobre una solicitud.
+
 El seed crea cuatro cuentas locales: `admin@example.com`, `funcionario@example.com`, `inspector@example.com` y `administrado@example.com`, con contraseña `123456`. Repetirlo conserva las cuentas existentes. No se crean estas cuentas en producción ni en bases remotas.
 
 Para borrar los datos locales de prueba, aplicar las migraciones y cargar las cuentas y feriados, ejecutar `npm run db:reset` desde `sigitse-backend`. Este comando elimina todos los datos de la base configurada en `.env`; el arranque normal los conserva.
@@ -36,7 +62,7 @@ Para borrar los datos locales de prueba, aplicar las migraciones y cargar las cu
 ## Comprobaciones
 
 - Frontend: `npm run lint` y `npm run build`.
-- Backend: `npm run typecheck`, `npm run lint`, `npm test -- --runInBand` y `npm run build`.
-- Integración: usar una base aislada llamada `sigitse_regression`, aplicar las migraciones y ejecutar `npm run test:integration` con su `DATABASE_URL`.
+- Backend: `npm run typecheck`, `npm run lint`, `npm test -- --runInBand` (unitarias), `npm run test:e2e -- --runInBand` (HTTP y autenticación) y `npm run build`.
+- Integración: usar una base aislada llamada `sigitse_regression`, aplicar las migraciones y ejecutar `npm run test:integration` con su `DATABASE_URL`. Esta prueba recorre el flujo de borrador, presentación y revisión contra la API y la base de datos.
 
 Trabajar en una rama por cambio y abrir un PR hacia `main`. No subir `.env`, archivos de usuarios ni respaldos. Las migraciones publicadas se conservan.
