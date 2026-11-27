@@ -52,7 +52,7 @@ model User {
   name      String
   password  String
   role      Role     @default(ADMINISTRADO)
-  documentType String? @db.VarChar(2)
+  documentType String? @db.VarChar(3)
   documentNumber String? @db.VarChar(20)
   address String?
   phone String?

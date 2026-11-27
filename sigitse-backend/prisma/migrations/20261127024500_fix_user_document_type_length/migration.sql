@@ -1,0 +1,2 @@
+ALTER TABLE "User"
+ALTER COLUMN "documentType" TYPE VARCHAR(3);
