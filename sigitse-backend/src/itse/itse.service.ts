@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { RequestStatus, Role } from '@prisma/client';
+import { Prisma, RequestStatus, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
@@ -66,6 +66,7 @@ export class ItseService {
           establishmentArea: dto.establishmentArea,
           establishmentFloorCount: dto.establishmentFloorCount,
           establishmentOperatingFloors: dto.establishmentOperatingFloors,
+          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
           userId,
           status: RequestStatus.BORRADOR,
           startedAt: null,
@@ -168,6 +169,9 @@ export class ItseService {
           ...(dto.establishmentOperatingFloors !== undefined
             ? { establishmentOperatingFloors: dto.establishmentOperatingFloors }
             : {}),
+          ...(dto.establishmentRiskDeclaration !== undefined
+            ? { establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration) }
+            : {}),
         },
       });
       if (result.count === 0) {
@@ -214,6 +218,7 @@ export class ItseService {
         establishmentArea: true,
         establishmentFloorCount: true,
         establishmentOperatingFloors: true,
+        establishmentRiskDeclaration: true,
       },
     });
     if (!draft) {
@@ -229,6 +234,7 @@ export class ItseService {
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
           ...fields,
+          establishmentRiskDeclaration: asJsonField(fields.establishmentRiskDeclaration),
           status: RequestStatus.PENDIENTE,
           startedAt,
           dueAt,
@@ -285,6 +291,7 @@ export class ItseService {
           establishmentArea: dto.establishmentArea,
           establishmentFloorCount: dto.establishmentFloorCount,
           establishmentOperatingFloors: dto.establishmentOperatingFloors,
+          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
           userId,
           startedAt,
           dueAt,
@@ -585,4 +592,12 @@ export class ItseService {
       new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10))),
     );
   }
+}
+
+function asJsonField(
+  value: unknown,
+): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  return value as Prisma.InputJsonValue;
 }

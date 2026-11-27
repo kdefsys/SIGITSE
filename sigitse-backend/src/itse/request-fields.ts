@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
+import { EstablishmentFunction } from '@prisma/client';
+import { validateRiskDeclaration } from './risk-declaration';
 import {
   ApplicantCondition,
-  EstablishmentFunction,
   ItseApplicationCase,
 } from '@prisma/client';
 import { isEmail } from 'class-validator';
@@ -44,6 +45,7 @@ type RequestFields = Partial<Record<TextField, string | null>> & {
   establishmentFunctions?: string[] | null;
   establishmentArea?: number | null;
   establishmentFloorCount?: number | null;
+  establishmentRiskDeclaration?: unknown;
 };
 
 export function normalizeRequestFields<T extends RequestFields>(fields: T): T {
@@ -234,6 +236,14 @@ export function validateRequestFields(
       errors.establishmentDistrict =
         'Solo se admiten establecimientos de San Miguel, Lima.';
     }
+  }
+  const riskDeclarationError = validateRiskDeclaration(
+    fields.establishmentRiskDeclaration,
+    fields.establishmentFunctions as EstablishmentFunction[] | null | undefined,
+    complete,
+  );
+  if (riskDeclarationError) {
+    errors.establishmentRiskDeclaration = riskDeclarationError;
   }
   if (Object.keys(errors).length) {
     throw new BadRequestException({

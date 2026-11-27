@@ -97,6 +97,7 @@ export interface ItseRequestResponseDto {
   establishmentArea: number | null;
   establishmentFloorCount: number | null;
   establishmentOperatingFloors: string | null;
+  establishmentRiskDeclaration: Prisma.JsonValue | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -138,6 +139,7 @@ export function toItseRequestResponseDto(
     establishmentArea: request.establishmentArea,
     establishmentFloorCount: request.establishmentFloorCount,
     establishmentOperatingFloors: request.establishmentOperatingFloors,
+    establishmentRiskDeclaration: request.establishmentRiskDeclaration,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

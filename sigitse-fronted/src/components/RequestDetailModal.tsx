@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
 import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
+import { riskCriterionOptions } from '../risk-declaration-options';
 
 interface Props {
   requestId: number | null;
@@ -256,6 +257,29 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                 )}
               </dl>
             </section>
+
+            {request.establishmentRiskDeclaration && (
+              <section className="request-detail-section">
+                <h3>Declaración de características (Anexo 2)</h3>
+                <p>Declaración del administrado para la determinación municipal del nivel de riesgo.</p>
+                {riskCriterionOptions.map(({ function: functionValue, label, criteria }) => (
+                  <div key={functionValue}>
+                    <h4>{label}</h4>
+                    <dl className="request-detail-grid">
+                      {criteria.filter(([code]) => request.establishmentRiskDeclaration?.criteria[code]).map(([code, text]) => (
+                        <div key={code}><dt>{code}. {text}</dt><dd>{request.establishmentRiskDeclaration?.criteria[code] === 'APLICA' ? 'Aplica' : 'No corresponde'}</dd></div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+                <h4>Factores adicionales</h4>
+                <dl className="request-detail-grid">
+                  <div><dt>Tanque de GLP o combustible sobre los umbrales</dt><dd>{request.establishmentRiskDeclaration.additionalFactors.glpOrFuel == null ? 'Sin respuesta' : request.establishmentRiskDeclaration.additionalFactors.glpOrFuel ? 'Sí' : 'No'}</dd></div>
+                  <div><dt>Uso de caldero</dt><dd>{request.establishmentRiskDeclaration.additionalFactors.boiler == null ? 'Sin respuesta' : request.establishmentRiskDeclaration.additionalFactors.boiler ? 'Sí' : 'No'}</dd></div>
+                </dl>
+                <p>{request.establishmentRiskDeclaration.declarationAccepted ? `Declaración confirmada por ${request.applicantName ?? 'el solicitante'} (${request.applicantDocumentType ?? ''} ${request.applicantDocumentNumber ?? ''}) el ${request.startedAt ? formatDate(request.startedAt) : 'fecha no registrada'}.` : 'Declaración pendiente de confirmación.'}</p>
+              </section>
+            )}
 
             <section className="request-detail-section">
               <h3>Documentos ({request.documents?.length ?? 0})</h3>
