@@ -8,6 +8,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsString,
   Max,
   Min,
@@ -115,4 +116,7 @@ export class CreateItseRequestDto {
   @IsString()
   @IsNotEmpty()
   establishmentOperatingFloors: string;
+
+  @IsObject()
+  establishmentRiskDeclaration: Record<string, unknown>;
 }

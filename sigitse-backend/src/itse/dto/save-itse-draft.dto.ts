@@ -5,6 +5,7 @@ import {
   IsEnum,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Max,
@@ -114,4 +115,8 @@ export class SaveItseDraftDto {
   @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
   establishmentOperatingFloors?: string;
+
+  @IsOptional()
+  @IsObject()
+  establishmentRiskDeclaration?: Record<string, unknown>;
 }

@@ -92,6 +92,7 @@ model ItseRequest {
   establishmentArea            Float?
   establishmentFloorCount      Int?
   establishmentOperatingFloors String?
+  establishmentRiskDeclaration Json?
   documents                    Document[]
   payment                      Payment?
   history                      ItseRequestHistory[]

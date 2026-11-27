@@ -93,6 +93,12 @@ export interface ItseRequest {
   establishmentArea: number | null;
   establishmentFloorCount: number | null;
   establishmentOperatingFloors: string | null;
+  establishmentRiskDeclaration?: {
+    version: 'ANITSE_20250528_200';
+    criteria: Record<string, 'APLICA' | 'NO_CORRESPONDE'>;
+    additionalFactors: { glpOrFuel: boolean | null; boiler: boolean | null };
+    declarationAccepted: boolean;
+  } | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment;
