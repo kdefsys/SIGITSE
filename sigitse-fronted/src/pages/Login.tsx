@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { isAxiosError } from 'axios';
+import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import { useAuth } from '../context/auth-context';
 import api from '../api/axios';
 import type { AuthResponse } from '../types';
 
 type AuthMode = 'welcome' | 'login' | 'register';
+
+const regionNames = new Intl.DisplayNames(['es'], { type: 'region' });
+const phoneCountries = getCountries()
+  .map((code) => ({ code, label: `${regionNames.of(code) ?? code} (+${getCountryCallingCode(code)})` }))
+  .sort((a, b) => a.code === 'PE' ? -1 : b.code === 'PE' ? 1 : a.label.localeCompare(b.label, 'es'));
 
 const getErrorMessage = (error: unknown) => {
   if (isAxiosError<{ message?: string | string[] }>(error)) {
@@ -22,6 +28,11 @@ export const Login: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [documentType, setDocumentType] = useState<'DNI' | 'CE'>('DNI');
+  const [documentNumber, setDocumentNumber] = useState('');
+  const [address, setAddress] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState('PE');
+  const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -39,11 +50,20 @@ export const Login: React.FC = () => {
       setError('Las contraseñas no coinciden.');
       return;
     }
+    const parsedPhone = mode === 'register' && isSupportedCountry(phoneCountry)
+      ? parsePhoneNumberFromString(phone.replace(/[\s()-]/g, ''), { defaultCountry: phoneCountry, extract: false })
+      : undefined;
+    if (mode === 'register' && (!parsedPhone?.isValid() || parsedPhone.country !== phoneCountry || parsedPhone.ext)) {
+      setError('Ingresa un teléfono válido para el país seleccionado.');
+      return;
+    }
 
     setLoading(true);
     try {
       const response = mode === 'register'
-        ? await api.post<AuthResponse>('/auth/register', { name, email, password })
+        ? await api.post<AuthResponse>('/auth/register', {
+          name, email, password, documentType, documentNumber, address, phoneCountry, phone: parsedPhone?.number,
+        })
         : await api.post<AuthResponse>('/auth/login', { email, password });
 
       login(response.data.token.access_token, response.data.user);
@@ -160,6 +180,39 @@ export const Login: React.FC = () => {
                     placeholder="Tu nombre y apellido"
                   />
                 </div>
+              )}
+              {mode === 'register' && (
+                <>
+                  <div className="form-field-row">
+                    <div className="form-field">
+                      <label htmlFor="register-document-type">Tipo de documento</label>
+                      <select id="register-document-type" value={documentType} onChange={(event) => setDocumentType(event.target.value as 'DNI' | 'CE')}>
+                        <option value="DNI">DNI</option>
+                        <option value="CE">Carné de extranjería</option>
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="register-document-number">Número de documento</label>
+                      <input id="register-document-number" value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} required placeholder={documentType === 'DNI' ? '8 dígitos' : 'Número de CE'} />
+                    </div>
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="register-address">Domicilio</label>
+                    <input id="register-address" value={address} onChange={(event) => setAddress(event.target.value)} required placeholder="Dirección completa" />
+                  </div>
+                  <div className="form-field-row">
+                    <div className="form-field">
+                      <label htmlFor="register-phone-country">País del teléfono</label>
+                      <select id="register-phone-country" value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value)}>
+                        {phoneCountries.map((country) => <option key={country.code} value={country.code}>{country.label}</option>)}
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="register-phone">Teléfono</label>
+                      <input id="register-phone" type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required placeholder="Número sin código de país" />
+                    </div>
+                  </div>
+                </>
               )}
               <div className="form-field">
                 <label htmlFor="auth-email">Correo electrónico</label>

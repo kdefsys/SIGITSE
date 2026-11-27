@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import api from '../api/axios';
-import type { ItseRequest } from '../types';
+import type { ApplicantProfile, ItseRequest } from '../types';
 import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
 import { riskCriterionOptions, type EstablishmentRiskDeclaration } from '../risk-declaration-options';
 
@@ -66,30 +66,31 @@ const phoneCountries = getCountries()
 interface Props {
   isOpen: boolean;
   draft: ItseRequest | null;
+  profile: ApplicantProfile | null;
   onClose: () => void;
   onSuccess: () => void | Promise<void>;
 }
 
-export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, onSuccess }) => {
+export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, onClose, onSuccess }) => {
   const [fields, setFields] = useState<DraftFields>(() => {
-    const storedPhone = draft?.applicantPhone ?? '';
+    const storedPhone = profile?.phone ?? draft?.applicantPhone ?? '';
     const parsedPhone = parsePhoneNumberFromString(storedPhone, { defaultCountry: 'PE', extract: false });
-    const country = draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
+    const country = profile?.phoneCountry || draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
     const prefix = isSupportedCountry(country) ? `+${getCountryCallingCode(country)}` : '';
     return {
     applicationCase: draft?.applicationCase ?? '',
     title: draft?.title ?? '',
     description: draft?.description ?? '',
-    applicantName: draft?.applicantName ?? '',
+    applicantName: profile?.name ?? draft?.applicantName ?? '',
     applicantCondition: draft?.applicantCondition ?? '',
-    applicantAddress: draft?.applicantAddress ?? '',
-    applicantDocumentType: draft?.applicantDocumentType ?? '',
-    applicantDocumentNumber: draft?.applicantDocumentNumber ?? '',
-    applicantEmail: draft?.applicantEmail ?? '',
+    applicantAddress: profile?.address ?? draft?.applicantAddress ?? '',
+    applicantDocumentType: profile?.documentType ?? draft?.applicantDocumentType ?? '',
+    applicantDocumentNumber: profile?.documentNumber ?? draft?.applicantDocumentNumber ?? '',
+    applicantEmail: profile?.email ?? draft?.applicantEmail ?? '',
     applicantPhone: parsedPhone?.country === country && !parsedPhone.ext
       ? parsedPhone.nationalNumber
       : prefix && storedPhone.startsWith(prefix) ? storedPhone.slice(prefix.length) : storedPhone,
-    applicantPhoneCountry: country,
+    applicantPhoneCountry: profile?.phoneCountry ?? country,
     establishmentBusinessName: draft?.establishmentBusinessName ?? '',
     establishmentRuc: draft?.establishmentRuc ?? '',
     establishmentAddress: draft?.establishmentAddress ?? '',
@@ -301,6 +302,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
   };
 
   const field = (name: FieldName, label: string, type = 'text', placeholder?: string) => {
+    const profileField = ['applicantName', 'applicantAddress', 'applicantDocumentType', 'applicantDocumentNumber', 'applicantEmail', 'applicantPhone', 'applicantPhoneCountry'].includes(name);
     const props = {
       id: `request-${name}`,
       name,
@@ -309,6 +311,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       'aria-invalid': Boolean(fieldErrors[name]),
       'aria-describedby': fieldErrors[name] ? `request-${name}-error` : undefined,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => changeField(name, e.target.value),
+      readOnly: profileField,
+      disabled: profileField && (name === 'applicantDocumentType' || name === 'applicantPhoneCountry'),
       style: { ...inputStyle, border: fieldErrors[name] ? '1px solid #dc2626' : inputStyle.border },
     };
     return (
@@ -370,6 +374,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             {field('title', 'Nombre del establecimiento', 'text', 'Ej: Local Comercial A-102')}
             {field('description', 'Descripción de la solicitud')}
             <h4>Datos del solicitante</h4>
+            <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Tus datos personales provienen de tu perfil. Puedes actualizarlos desde “Mi perfil”.</p>
             {field('applicantCondition', 'Condición del solicitante')}
             {field('applicantName', 'Nombre completo')}
             {field('applicantAddress', 'Domicilio del solicitante', 'text', 'Dirección completa, incluido el distrito')}

@@ -27,6 +27,17 @@ export interface User {
   role: Role;
 }
 
+export interface ApplicantProfile {
+  id: number;
+  name: string;
+  email: string;
+  documentType: 'DNI' | 'CE' | null;
+  documentNumber: string | null;
+  address: string | null;
+  phone: string | null;
+  phoneCountry: string | null;
+}
+
 export interface AdminUser extends User {
   createdAt: string;
 }

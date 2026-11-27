@@ -38,7 +38,7 @@ export class ItseService {
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
@@ -96,7 +96,7 @@ export class ItseService {
   }
 
   async updateDraft(id: number, userId: number, dto: SaveItseDraftDto) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
@@ -224,7 +224,10 @@ export class ItseService {
     if (!draft) {
       throw new NotFoundException('Borrador no encontrado.');
     }
-    const fields = normalizeRequestFields(draft);
+    const fields = normalizeRequestFields({
+      ...draft,
+      ...(await this.getApplicantProfile(userId)),
+    });
     validateRequestFields(fields, true);
 
     const startedAt = new Date();
@@ -260,7 +263,7 @@ export class ItseService {
   }
 
   async create(dto: CreateItseRequestDto, userId: number) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, true);
     const startedAt = new Date();
     const dueAt = await this.calculateDueAt(startedAt);
@@ -574,6 +577,33 @@ export class ItseService {
     if (!(await this.canAccessRequest(id, userId, role))) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
+  }
+
+  private async getApplicantProfile(userId: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true,
+        email: true,
+        documentType: true,
+        documentNumber: true,
+        address: true,
+        phone: true,
+        phoneCountry: true,
+      },
+    });
+    if (!user || !user.documentType || !user.documentNumber || !user.address || !user.phone || !user.phoneCountry) {
+      throw new BadRequestException('Completa tu perfil antes de guardar la solicitud.');
+    }
+    return {
+      applicantName: user.name,
+      applicantAddress: user.address,
+      applicantDocumentType: user.documentType,
+      applicantDocumentNumber: user.documentNumber,
+      applicantEmail: user.email,
+      applicantPhone: user.phone,
+      applicantPhoneCountry: user.phoneCountry,
+    };
   }
 
   private async calculateDueAt(startedAt: Date) {
