@@ -28,6 +28,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
+import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import type { Request } from 'express';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
@@ -181,6 +182,22 @@ export class ItseController {
     return this.itseService.reviewRequest(
       id,
       reviewDto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('INSPECTOR')
+  @Patch(':id/inspection-result')
+  recordInspectionResult(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RecordInspectionResultDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.recordInspectionResult(
+      id,
+      dto,
       req.user.userId,
       req.user.role,
     );

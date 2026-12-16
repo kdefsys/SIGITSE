@@ -111,8 +111,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
   const [riskDeclarationError, setRiskDeclarationError] = useState('');
   const [functionsError, setFunctionsError] = useState('');
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
-  const [file, setFile] = useState<File | null>(null);
-  const [documentUploaded, setDocumentUploaded] = useState(false);
   const [action, setAction] = useState<'draft' | 'present' | null>(null);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -267,15 +265,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       }
       saved = true;
 
-      if (file) {
-        const formData = new FormData();
-        formData.append('file', file);
-        await api.post(`/itse/${id}/upload`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        setFile(null);
-        setDocumentUploaded(true);
-      }
       if (present) await api.post(`/itse/${id}/submit`);
       await onSuccess();
       onClose();
@@ -499,12 +488,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                   onClick={() => changeField('establishmentDistrict', 'San Miguel')}>Confirmar San Miguel</button>
                 {fieldErrors.establishmentDistrict && <p id="request-establishmentDistrict-error" role="alert" style={{ color: '#b91c1c' }}>{fieldErrors.establishmentDistrict}</p>}
               </div>}
-            </div>
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label htmlFor="request-file" style={labelStyle}>Adjuntar documento (PDF / Imagen)</label>
-              <input id="request-file" type="file" accept=".pdf,.png,.jpg,.jpeg"
-                onChange={(e) => { setFile(e.target.files?.[0] || null); setDocumentUploaded(false); }} style={inputStyle} />
-              {documentUploaded && <p>Documento adjuntado al borrador.</p>}
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" onClick={onClose} style={btnSecondaryStyle}>Cancelar</button>

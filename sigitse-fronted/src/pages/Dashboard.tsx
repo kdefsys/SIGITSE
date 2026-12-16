@@ -8,6 +8,7 @@ import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { PaymentModal } from '../components/PaymentModal';
 import { ReviewModal } from '../components/ReviewModal';
+import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailModal } from '../components/RequestDetailModal';
 import { MyProfile } from '../components/MyProfile';
@@ -42,6 +43,7 @@ export const Dashboard: React.FC = () => {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState('');
+  const [usersNotice, setUsersNotice] = useState('');
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
   const [profileError, setProfileError] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
@@ -51,6 +53,7 @@ export const Dashboard: React.FC = () => {
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
+  const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
 
@@ -99,6 +102,7 @@ export const Dashboard: React.FC = () => {
   useEffect(() => {
     let active = true;
     const loadRequests = async () => {
+      void fetchProfile();
       try {
         if (user?.role === Role.ADMIN) {
           const response = await api.get<AdminUser[]>('/admin/users');
@@ -109,8 +113,6 @@ export const Dashboard: React.FC = () => {
           if (user?.role === Role.ADMINISTRADO) {
             const draftResponse = await api.get<ItseRequest[]>('/itse/drafts');
             if (active) setDrafts(draftResponse.data);
-            const profileResponse = await api.get<ApplicantProfile>('/users/me');
-            if (active) setProfile(profileResponse.data);
           }
         }
       } catch (error) {
@@ -156,6 +158,7 @@ export const Dashboard: React.FC = () => {
   const changeUserRole = async (target: AdminUser, role: User['role']) => {
     setUpdatingUserId(target.id);
     setUsersError('');
+    setUsersNotice('');
     try {
       const response = await api.patch<AdminUser>(`/admin/users/${target.id}/role`, { role });
       setUsers((currentUsers) =>
@@ -163,6 +166,7 @@ export const Dashboard: React.FC = () => {
           currentUser.id === target.id ? response.data : currentUser,
         ),
       );
+      setUsersNotice('El cambio se aplica de inmediato; recarga o inicia sesión nuevamente para actualizar el panel.');
     } catch (error) {
       setUsersError(
         isAxiosError<{ message?: string | string[] }>(error)
@@ -249,14 +253,6 @@ export const Dashboard: React.FC = () => {
                     <span aria-hidden="true">▧</span> Mis borradores
                   </button>
                 </li>
-                <li>
-                  <button
-                    className={`sidebar-link${activeView === 'profile' ? ' sidebar-link-active' : ''}`}
-                    onClick={() => { setActiveView('profile'); void fetchProfile(); }}
-                  >
-                    <span aria-hidden="true">♙</span> Mi perfil
-                  </button>
-                </li>
               </>
             )}
             {user?.role === Role.ADMIN && (
@@ -269,6 +265,14 @@ export const Dashboard: React.FC = () => {
                 </button>
               </li>
             )}
+            <li>
+              <button
+                className={`sidebar-link${activeView === 'profile' ? ' sidebar-link-active' : ''}`}
+                onClick={() => { setActiveView('profile'); void fetchProfile(); }}
+              >
+                <span aria-hidden="true">♙</span> Mi cuenta
+              </button>
+            </li>
           </ul>
         </nav>
 
@@ -297,7 +301,7 @@ export const Dashboard: React.FC = () => {
               : activeView === 'drafts'
                 ? 'Mis borradores'
                 : activeView === 'profile'
-                  ? 'Mi perfil'
+                  ? 'Mi cuenta'
                 : 'Panel de Control'}
           </h1>
           <p style={{ color: '#64748b' }}>
@@ -306,12 +310,12 @@ export const Dashboard: React.FC = () => {
               : activeView === 'drafts'
                 ? 'Continúa editando tus solicitudes y preséntalas cuando estén listas.'
                 : activeView === 'profile'
-                  ? 'Completa y actualiza tus datos personales.'
+                  ? 'Consulta y actualiza tus datos personales.'
                 : 'Gestión Integrada de Inspecciones Técnicas de Seguridad en Edificaciones'}
           </p>
         </header>
 
-        {activeView === 'profile' && user?.role === Role.ADMINISTRADO ? (
+        {activeView === 'profile' ? (
           <>
             {profileError && <p role="alert" style={{ color: '#b91c1c' }}>{profileError}</p>}
             <MyProfile profile={profile} onSaved={saveProfile} />
@@ -329,6 +333,11 @@ export const Dashboard: React.FC = () => {
             {usersError && (
               <p className="users-error" role="alert">
                 {usersError}
+              </p>
+            )}
+            {usersNotice && (
+              <p role="status" style={{ color: '#0f766e', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+                {usersNotice}
               </p>
             )}
 
@@ -588,7 +597,16 @@ export const Dashboard: React.FC = () => {
                                 cursor: 'pointer',
                               }}
                             >
-                              Revisar documentos
+                              Emitir dictamen
+                            </button>
+                          )}
+
+                          {user?.role === Role.INSPECTOR && req.status === 'EN_REVISION' && !req.inspectionRespondedAt && (
+                            <button
+                              onClick={() => setSelectedInspectionResultId(req.id)}
+                              style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
+                            >
+                              Registrar resultado
                             </button>
                           )}
 
@@ -638,10 +656,25 @@ export const Dashboard: React.FC = () => {
         onClose={() => setSelectedPaymentId(null)}
         onSuccess={fetchRequests}
       />
-      <ReviewModal
-        requestId={selectedReviewId}
-        isOpen={!!selectedReviewId}
-        onClose={() => setSelectedReviewId(null)}
+      {(() => {
+        const selectedReviewCanApprove = Boolean(
+          requests.find((request) => request.id === selectedReviewId)?.inspectionRespondedAt,
+        );
+        return (
+          <ReviewModal
+            key={`${selectedReviewId ?? 'none'}-${selectedReviewCanApprove}`}
+            requestId={selectedReviewId}
+            canApprove={selectedReviewCanApprove}
+            isOpen={!!selectedReviewId}
+            onClose={() => setSelectedReviewId(null)}
+            onSuccess={fetchRequests}
+          />
+        );
+      })()}
+      <InspectionResultModal
+        requestId={selectedInspectionResultId}
+        isOpen={!!selectedInspectionResultId}
+        onClose={() => setSelectedInspectionResultId(null)}
         onSuccess={fetchRequests}
       />
       <AssignInspectorModal

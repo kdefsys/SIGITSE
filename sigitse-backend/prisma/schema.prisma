@@ -16,6 +16,11 @@ enum RequestStatus {
   BORRADOR
 }
 
+enum InspectionResult {
+  CONFORME
+  CON_OBSERVACIONES
+}
+
 enum Role {
   ADMINISTRADO
   INSPECTOR
@@ -100,6 +105,9 @@ model ItseRequest {
   establishmentFloorCount      Int?
   establishmentOperatingFloors String?
   establishmentRiskDeclaration Json?
+  inspectionResult             InspectionResult?
+  inspectionObservation        String?
+  inspectionRespondedAt        DateTime?
   documents                    Document[]
   payment                      Payment?
   history                      ItseRequestHistory[]

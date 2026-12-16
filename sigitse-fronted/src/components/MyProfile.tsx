@@ -51,8 +51,8 @@ export const MyProfile: React.FC<Props> = ({ profile, onSaved }) => {
   };
 
   return <section className="card" style={{ maxWidth: '680px' }}>
-    <h2>Mi perfil</h2>
-    <p style={{ color: '#64748b' }}>Estos datos se usarán en tus nuevas solicitudes. Podrás modificarlos aquí antes de crear otra.</p>
+    <h2>Mi cuenta</h2>
+    <p style={{ color: '#64748b' }}>Mantén actualizados tus datos personales. Si eres administrado, se usarán en tus nuevas solicitudes.</p>
     {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
     <form onSubmit={save}>
       <label style={labelStyle}>Nombre completo<input value={name} onChange={(event) => setName(event.target.value)} required style={inputStyle} /></label>

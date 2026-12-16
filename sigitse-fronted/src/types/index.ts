@@ -110,6 +110,9 @@ export interface ItseRequest {
     additionalFactors: { glpOrFuel: boolean | null; boiler: boolean | null };
     declarationAccepted: boolean;
   } | null;
+  inspectionResult?: 'CONFORME' | 'CON_OBSERVACIONES' | null;
+  inspectionObservation?: string | null;
+  inspectionRespondedAt?: string | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment;

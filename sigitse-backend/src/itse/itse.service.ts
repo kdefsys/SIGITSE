@@ -10,6 +10,10 @@ import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
+import {
+  RecordInspectionResultDto,
+  InspectionResult,
+} from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import {
   normalizeRequestFields,
@@ -27,6 +31,7 @@ const HISTORY_ACTION = {
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
   PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
   INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
+  INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
   STATUS_CHANGED: 'ESTADO_ACTUALIZADO',
 } as const;
 
@@ -414,10 +419,24 @@ export class ItseService {
     }
     const currentRequest = await this.prisma.itseRequest.findFirst({
       where: this.accessWhere(id, userId, role),
-      select: { status: true },
+      select: { status: true, inspectorId: true, inspectionRespondedAt: true },
     });
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (
+      currentRequest.status === RequestStatus.APROBADO ||
+      currentRequest.status === RequestStatus.RECHAZADO
+    ) {
+      throw new BadRequestException('La solicitud ya tiene un dictamen final.');
+    }
+    if (
+      reviewDto.action === ReviewAction.APROBAR &&
+      (!currentRequest.inspectorId || !currentRequest.inspectionRespondedAt)
+    ) {
+      throw new BadRequestException(
+        'Asigna un inspector y espera su resultado antes de aprobar la solicitud.',
+      );
     }
 
     const observation = reviewDto.observation?.trim();
@@ -485,6 +504,46 @@ export class ItseService {
         },
       });
       return payment;
+    });
+  }
+
+  async recordInspectionResult(
+    id: number,
+    dto: RecordInspectionResultDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.INSPECTOR) {
+      throw new ForbiddenException('Solo el inspector asignado puede registrar el resultado.');
+    }
+    const request = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(id, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!request) throw new NotFoundException('Solicitud no encontrada.');
+    if (request.status !== RequestStatus.EN_REVISION) {
+      throw new BadRequestException('La solicitud no está pendiente de resultado de inspección.');
+    }
+
+    const observation = dto.observation.trim();
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.itseRequest.update({
+        where: { id },
+        data: {
+          inspectionResult: dto.result,
+          inspectionObservation: observation,
+          inspectionRespondedAt: new Date(),
+        },
+      });
+      await transaction.itseRequestHistory.create({
+        data: {
+          requestId: id,
+          actorId: userId,
+          action: HISTORY_ACTION.INSPECTION_RECORDED,
+          description: `Resultado del inspector: ${dto.result === InspectionResult.CONFORME ? 'conforme' : 'con observaciones'}. ${observation}`,
+        },
+      });
+      return updated;
     });
   }
 

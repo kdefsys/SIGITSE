@@ -281,6 +281,17 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
               </section>
             )}
 
+            {request.inspectionRespondedAt && (
+              <section className="request-detail-section">
+                <h3>Resultado de inspección</h3>
+                <dl className="request-detail-grid">
+                  <div><dt>Resultado</dt><dd>{request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}</dd></div>
+                  <div><dt>Registrado</dt><dd>{formatDate(request.inspectionRespondedAt)}</dd></div>
+                  <div className="request-detail-description"><dt>Comentario técnico</dt><dd>{request.inspectionObservation}</dd></div>
+                </dl>
+              </section>
+            )}
+
             <section className="request-detail-section">
               <h3>Documentos ({request.documents?.length ?? 0})</h3>
               {request.documents?.length ? (
