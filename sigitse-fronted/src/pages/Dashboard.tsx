@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import { useAuth } from '../context/auth-context';
 import api from '../api/axios';
 import { Role } from '../types';
+import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
@@ -276,6 +277,9 @@ export const Dashboard: React.FC = () => {
           </ul>
         </nav>
 
+        <p style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '0.75rem', lineHeight: 1.35 }}>
+          {ACADEMIC_WATERMARK}
+        </p>
         <button
           onClick={logout}
           style={{
