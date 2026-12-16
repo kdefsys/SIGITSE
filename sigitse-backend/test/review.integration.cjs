@@ -285,6 +285,17 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       assert.equal(stored.startedAt, null);
       assert.equal(stored.dueAt, null);
     }
+    const formats = await api
+      .get('/itse/formats')
+      .auth(owner, { type: 'bearer' })
+      .expect(200);
+    assert.ok(formats.body.academicNotice);
+    assert.ok(formats.body.formats.some((item) => item.code === 'anexo-4'));
+    const formatDownload = await api
+      .get('/itse/formats/anexo-4/download')
+      .auth(owner, { type: 'bearer' })
+      .expect(200);
+    assert.equal(formatDownload.headers['content-type'], 'application/pdf');
     await api
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
@@ -305,6 +316,32 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentOperatingFloors: ' Semisótano,1, 2 ',
         establishmentRiskDeclaration: validRiskDeclaration,
       })
+      .expect(200);
+    const missingDj = await api
+      .post(`/itse/${caseId}/submit`)
+      .auth(owner, { type: 'bearer' })
+      .expect(400);
+    assert.ok(missingDj.body.errors.swornDeclaration);
+    await api
+      .post(`/itse/${caseId}/sworn-declaration`)
+      .auth(owner, { type: 'bearer' })
+      .attach('file', Buffer.from('not-a-pdf'), {
+        filename: 'falsa.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(400);
+    const dj = await api
+      .post(`/itse/${caseId}/sworn-declaration`)
+      .auth(owner, { type: 'bearer' })
+      .attach('file', Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n'), {
+        filename: 'declaracion-jurada.pdf',
+        contentType: 'application/pdf',
+      })
+      .expect(201);
+    assert.equal(dj.body.documentType, 'DECLARACION_JURADA');
+    await api
+      .get(`/itse/${caseId}/documents/${dj.body.id}/download`)
+      .auth(owner, { type: 'bearer' })
       .expect(200);
     await api
       .post(`/itse/${caseId}/submit`)
