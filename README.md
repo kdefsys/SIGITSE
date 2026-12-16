@@ -18,7 +18,7 @@ npm run start:dev
 
 Si la base existente se creó con `prisma db push`, comprobar que coincide con la migración inicial antes de marcarla aplicada mediante `npx prisma migrate resolve --applied 0_init`. No reiniciar la base para instalar migraciones.
 
-El administrado puede guardar solicitudes como borradores, editarlas y presentarlas después desde **Mis borradores**. El plazo de 9 días hábiles comienza al presentar la solicitud; los borradores no aparecen en las bandejas de funcionarios ni inspectores.
+El administrado registra su solicitud y declaración del Anexo 2 en **Mis borradores** y la envía a clasificación de riesgo (`POR_CLASIFICAR`). Cuando el funcionario clasifica el riesgo (Anexo 3) como **Bajo** (`SIG-ITSE-B`, S/ 104.70) o **Medio** (`SIG-ITSE-M`, S/ 125.30), la solicitud pasa a `PENDIENTE_PAGO` para que el administrado simule el pago, adjunte la Declaración Jurada (Anexo 4) en PDF y presente formalmente la solicitud. El plazo de 9 días hábiles comienza al presentar formalmente; los borradores no aparecen en las bandejas de funcionarios ni inspectores.
 
 En otra terminal, desde `sigitse-fronted`:
 
@@ -42,7 +42,9 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `GET` | `/itse/:id` | Administrado, funcionario o inspector | Consultar una solicitud |
 | `GET`, `POST` | `/itse/drafts` | Administrado | Listar o crear borradores |
 | `PATCH` | `/itse/:id/draft` | Administrado | Editar un borrador |
-| `POST` | `/itse/:id/submit` | Administrado | Presentar un borrador |
+| `POST` | `/itse/:id/request-classification` | Administrado | Enviar borrador para clasificación de riesgo |
+| `PATCH` | `/itse/:id/classify-risk` | Funcionario | Clasificar nivel de riesgo (Anexo 3) |
+| `POST` | `/itse/:id/submit` | Administrado | Presentar solicitud formal (tras clasificación y pago) |
 | `GET` | `/itse/inspectors` | Funcionario | Consultar inspectores |
 | `GET` | `/itse/formats` | Administrado, funcionario o inspector | Listar formatos oficiales de referencia |
 | `GET` | `/itse/formats/:code/download` | Administrado, funcionario o inspector | Descargar un formato oficial en PDF |
@@ -51,8 +53,8 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `PATCH` | `/itse/:id/review` | Funcionario | Emitir dictamen |
 | `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |
 | `PATCH` | `/itse/:id/inspection-result` | Inspector asignado | Registrar resultado |
-| `POST` | `/itse/:id/payment` | Administrado | Registrar un pago simulado en borrador |
-| `POST` | `/itse/:id/payment/:paymentId/annul` | Administrado | Anular un pago simulado en borrador |
+| `POST` | `/itse/:id/payment` | Administrado | Simular el pago de la tasa clasificada |
+| `POST` | `/itse/:id/payment/:paymentId/annul` | Administrado | Anular un pago simulado antes de presentar |
 | `GET` | `/admin/dashboard` | Administrador | Consultar el panel de administración |
 | `GET` | `/admin/users` | Administrador | Listar usuarios |
 | `PATCH` | `/admin/users/:id/role` | Administrador | Cambiar el rol de un usuario |

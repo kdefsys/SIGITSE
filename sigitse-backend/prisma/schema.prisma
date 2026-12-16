@@ -8,12 +8,21 @@ datasource db {
 }
 
 enum RequestStatus {
+  BORRADOR
+  POR_CLASIFICAR
+  PENDIENTE_PAGO
   PENDIENTE
   EN_REVISION
   OBSERVADO
   APROBADO
   RECHAZADO
-  BORRADOR
+}
+
+enum RiskLevel {
+  BAJO
+  MEDIO
+  ALTO
+  MUY_ALTO
 }
 
 enum InspectionResult {
@@ -82,6 +91,7 @@ model User {
 
   itseRequests      ItseRequest[]
   inspectorRequests ItseRequest[]        @relation("InspectorRequests")
+  classifiedRequests ItseRequest[]       @relation("RiskClassifier")
   requestHistory    ItseRequestHistory[] @relation("HistoryActor")
 
   @@unique([documentType, documentNumber])
@@ -100,6 +110,11 @@ model ItseRequest {
   dueAt                        DateTime?               @db.Date
   applicantName                String?
   procedureCode                ItseProcedureCode?
+  riskLevel                    RiskLevel?
+  riskCriterion                String?
+  riskClassifiedAt             DateTime?
+  riskClassifiedById           Int?
+  riskClassifiedBy             User?                   @relation("RiskClassifier", fields: [riskClassifiedById], references: [id], onDelete: SetNull)
   applicationCase              ItseApplicationCase?
   establishmentFunctions       EstablishmentFunction[] @default([])
   applicantCondition           ApplicantCondition?

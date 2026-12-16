@@ -37,6 +37,8 @@ function limaToday() {
 }
 
 const ACTION_LABELS: Record<string, string> = {
+  CLASIFICACION_SOLICITADA: 'Clasificación de riesgo solicitada',
+  RIESGO_CLASIFICADO: 'Nivel de riesgo clasificado (Anexo 3)',
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
   PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
@@ -300,6 +302,19 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <div><dt>Uso de caldero</dt><dd>{request.establishmentRiskDeclaration.additionalFactors.boiler == null ? 'Sin respuesta' : request.establishmentRiskDeclaration.additionalFactors.boiler ? 'Sí' : 'No'}</dd></div>
                 </dl>
                 <p>{request.establishmentRiskDeclaration.declarationAccepted ? `Declaración confirmada por ${request.applicantName ?? 'el solicitante'} (${request.applicantDocumentType ?? ''} ${request.applicantDocumentNumber ?? ''}) el ${request.startedAt ? formatDate(request.startedAt) : 'fecha no registrada'}.` : 'Declaración pendiente de confirmación.'}</p>
+              </section>
+            )}
+
+            {request.riskLevel && (
+              <section className="request-detail-section">
+                <h3>Clasificación del nivel de riesgo (Anexo 3)</h3>
+                <dl className="request-detail-grid">
+                  <div><dt>Nivel de riesgo</dt><dd>{request.riskLevel}</dd></div>
+                  <div><dt>Tasa aplicable</dt><dd>{procedureCodeOptions.find((option) => option.value === request.procedureCode)?.label ?? 'No aplica (ITSE previa)'}</dd></div>
+                  <div><dt>Clasificado por</dt><dd>{request.riskClassifiedBy?.name ?? 'Funcionario municipal'}</dd></div>
+                  <div><dt>Fecha</dt><dd>{request.riskClassifiedAt ? formatDate(request.riskClassifiedAt) : 'No registrada'}</dd></div>
+                  <div className="request-detail-description"><dt>Criterio / Sustento</dt><dd>{request.riskCriterion}</dd></div>
+                </dl>
               </section>
             )}
 

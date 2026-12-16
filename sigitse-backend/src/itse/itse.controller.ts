@@ -32,6 +32,7 @@ import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AnnulPaymentDto } from './dto/annul-payment.dto';
+import { ClassifyRiskDto } from './dto/classify-risk.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
@@ -137,6 +138,32 @@ export class ItseController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.updateDraft(id, req.user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/request-classification')
+  requestClassification(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.requestClassification(id, req.user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Patch(':id/classify-risk')
+  classifyRisk(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ClassifyRiskDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.classifyRisk(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

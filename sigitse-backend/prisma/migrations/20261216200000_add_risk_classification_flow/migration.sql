@@ -1,0 +1,15 @@
+ALTER TYPE "RequestStatus" ADD VALUE IF NOT EXISTS 'POR_CLASIFICAR';
+ALTER TYPE "RequestStatus" ADD VALUE IF NOT EXISTS 'PENDIENTE_PAGO';
+
+CREATE TYPE "RiskLevel" AS ENUM ('BAJO', 'MEDIO', 'ALTO', 'MUY_ALTO');
+
+ALTER TABLE "ItseRequest"
+ADD COLUMN "riskLevel" "RiskLevel",
+ADD COLUMN "riskCriterion" TEXT,
+ADD COLUMN "riskClassifiedAt" TIMESTAMP(3),
+ADD COLUMN "riskClassifiedById" INTEGER;
+
+ALTER TABLE "ItseRequest"
+ADD CONSTRAINT "ItseRequest_riskClassifiedById_fkey"
+FOREIGN KEY ("riskClassifiedById") REFERENCES "User"("id")
+ON DELETE SET NULL ON UPDATE CASCADE;

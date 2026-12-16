@@ -8,17 +8,21 @@ import {
 } from '@nestjs/common';
 import {
   DocumentType,
+  ItseProcedureCode,
   PaymentStatus,
   Prisma,
   RequestStatus,
+  RiskLevel,
   Role,
 } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AnnulPaymentDto } from './dto/annul-payment.dto';
+import { ClassifyRiskDto } from './dto/classify-risk.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import {
   RecordInspectionResultDto,
@@ -44,6 +48,8 @@ import { getProcedureFee } from './payment-catalog';
 
 const HISTORY_ACTION = {
   RECEIVED: 'SOLICITUD_RECIBIDA',
+  CLASSIFICATION_REQUESTED: 'CLASIFICACION_SOLICITADA',
+  RISK_CLASSIFIED: 'RIESGO_CLASIFICADO',
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
   SWORN_DECLARATION_UPLOADED: 'DECLARACION_JURADA_ADJUNTADA',
   PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
@@ -66,7 +72,6 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
-          procedureCode: dto.procedureCode,
           applicationCase: dto.applicationCase,
           establishmentFunctions: dto.establishmentFunctions,
           title: dto.title ?? '',
@@ -120,38 +125,12 @@ export class ItseService {
   }
 
   async updateDraft(id: number, userId: number, dto: SaveItseDraftDto) {
-    const requestedProcedureCode = dto.procedureCode;
     dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
-    if (requestedProcedureCode !== undefined) {
-      const current = await this.prisma.itseRequest.findFirst({
-        where: { id, userId, status: RequestStatus.BORRADOR },
-        select: {
-          procedureCode: true,
-          payments: {
-            where: { status: PaymentStatus.REGISTRADO },
-            select: { id: true },
-            take: 1,
-          },
-        },
-      });
-      if (
-        current &&
-        current.payments.length > 0 &&
-        requestedProcedureCode !== current.procedureCode
-      ) {
-        throw new ConflictException(
-          'Anula el pago registrado antes de cambiar el procedimiento del borrador.',
-        );
-      }
-    }
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
-          ...(requestedProcedureCode !== undefined
-            ? { procedureCode: requestedProcedureCode }
-            : {}),
           ...(dto.applicationCase !== undefined
             ? { applicationCase: dto.applicationCase }
             : {}),
@@ -241,10 +220,152 @@ export class ItseService {
     });
   }
 
-  async submitDraft(id: number, userId: number) {
+  async requestClassification(id: number, userId: number) {
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId, status: RequestStatus.BORRADOR },
       select: {
+        applicationCase: true,
+        establishmentFunctions: true,
+        title: true,
+        description: true,
+        applicantName: true,
+        applicantCondition: true,
+        applicantAddress: true,
+        applicantDocumentType: true,
+        applicantDocumentNumber: true,
+        applicantEmail: true,
+        applicantPhone: true,
+        applicantPhoneCountry: true,
+        establishmentBusinessName: true,
+        establishmentRuc: true,
+        establishmentAddress: true,
+        establishmentReference: true,
+        establishmentLocality: true,
+        establishmentDistrict: true,
+        establishmentActivity: true,
+        establishmentOpeningHours: true,
+        establishmentArea: true,
+        establishmentFloorCount: true,
+        establishmentOperatingFloors: true,
+        establishmentRiskDeclaration: true,
+      },
+    });
+    if (!draft) {
+      throw new NotFoundException('Borrador no encontrado.');
+    }
+    const fields = normalizeRequestFields({
+      ...draft,
+      ...(await this.getApplicantProfile(userId)),
+    });
+    validateRequestFields(fields, true);
+
+    await this.prisma.$transaction(async (transaction) => {
+      const result = await transaction.itseRequest.updateMany({
+        where: { id, userId, status: RequestStatus.BORRADOR },
+        data: {
+          ...fields,
+          establishmentRiskDeclaration: asJsonField(
+            fields.establishmentRiskDeclaration,
+          ),
+          status: RequestStatus.POR_CLASIFICAR,
+          startedAt: null,
+          dueAt: null,
+        },
+      });
+      if (result.count === 0) {
+        throw new NotFoundException('Borrador no encontrado.');
+      }
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: id,
+        actorId: userId,
+        action: HISTORY_ACTION.CLASSIFICATION_REQUESTED,
+        description:
+          'El administrado envió los datos y el Anexo 2 para clasificación del nivel de riesgo.',
+        fromStatus: RequestStatus.BORRADOR,
+        toStatus: RequestStatus.POR_CLASIFICAR,
+      });
+    });
+
+    return this.findOne(id, userId, Role.ADMINISTRADO);
+  }
+
+  async classifyRisk(
+    id: number,
+    dto: ClassifyRiskDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.FUNCIONARIO) {
+      throw new ForbiddenException(
+        'Solo el funcionario puede clasificar el nivel de riesgo.',
+      );
+    }
+    const currentRequest = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(id, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!currentRequest) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (currentRequest.status !== RequestStatus.POR_CLASIFICAR) {
+      throw new ConflictException(
+        'La solicitud no está pendiente de clasificación de riesgo.',
+      );
+    }
+
+    const criterion = dto.criterion.trim();
+    if (!criterion) {
+      throw new BadRequestException(
+        'Indica el criterio o sustento de la clasificación según la Matriz de Riesgos.',
+      );
+    }
+
+    const procedureCode =
+      dto.riskLevel === RiskLevel.BAJO
+        ? ItseProcedureCode.SIG_ITSE_B
+        : dto.riskLevel === RiskLevel.MEDIO
+          ? ItseProcedureCode.SIG_ITSE_M
+          : null;
+    const nextStatus = procedureCode
+      ? RequestStatus.PENDIENTE_PAGO
+      : RequestStatus.RECHAZADO;
+    const fee = procedureCode ? getProcedureFee(procedureCode) : null;
+    const summary = fee
+      ? `Nivel de riesgo clasificado como ${dto.riskLevel} (${fee.displayCode}, tasa S/ ${fee.amount.toFixed(2)}). Sustento (Anexo 3): ${criterion}`
+      : `Nivel de riesgo clasificado como ${dto.riskLevel}. Cierre motivado: corresponde trámite de ITSE previa al inicio de actividades. Sustento (Anexo 3): ${criterion}`;
+
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.itseRequest.update({
+        where: { id },
+        data: {
+          riskLevel: dto.riskLevel,
+          riskCriterion: criterion,
+          riskClassifiedAt: new Date(),
+          riskClassifiedById: userId,
+          procedureCode,
+          status: nextStatus,
+        },
+      });
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: id,
+        actorId: userId,
+        action: HISTORY_ACTION.RISK_CLASSIFIED,
+        description: summary,
+        fromStatus: RequestStatus.POR_CLASIFICAR,
+        toStatus: nextStatus,
+      });
+    });
+
+    return this.findOne(id, userId, role);
+  }
+
+  async submitDraft(id: number, userId: number) {
+    const draft = await this.prisma.itseRequest.findFirst({
+      where: { id, userId },
+      select: {
+        status: true,
         procedureCode: true,
         applicationCase: true,
         establishmentFunctions: true,
@@ -283,14 +404,20 @@ export class ItseService {
       },
     });
     if (!draft) {
-      throw new NotFoundException('Borrador no encontrado.');
+      throw new NotFoundException('Solicitud no encontrada.');
     }
     const {
+      status: currentStatus,
       documents: draftDocuments,
       payments: draftPayments,
       procedureCode: draftProcedureCode,
       ...draftFields
     } = draft;
+    if (currentStatus !== RequestStatus.PENDIENTE_PAGO) {
+      throw new ConflictException(
+        'La solicitud debe contar con clasificación de riesgo Bajo o Medio antes de presentarse formalmente.',
+      );
+    }
     const fields = normalizeRequestFields({
       ...draftFields,
       ...(await this.getApplicantProfile(userId)),
@@ -298,11 +425,29 @@ export class ItseService {
     validateRequestFields(fields, true);
     if (!draftProcedureCode) {
       throw new BadRequestException({
-        message: 'Selecciona el procedimiento y tasa referencial antes de presentar.',
+        message: 'La solicitud aún no tiene una tasa clasificada por el funcionario.',
         errors: {
-          procedureCode: 'Selecciona el procedimiento aplicable.',
+          procedureCode: 'Falta la clasificación del procedimiento.',
         },
       });
+    }
+    const activePayment = draftPayments?.[0];
+    if (!activePayment) {
+      throw new BadRequestException({
+        message:
+          'Simula el pago por derecho de trámite antes de presentar la solicitud.',
+        errors: {
+          payment: 'Simula el pago vigente antes de presentar.',
+        },
+      });
+    }
+    if (
+      activePayment.procedureCode &&
+      activePayment.procedureCode !== draftProcedureCode
+    ) {
+      throw new ConflictException(
+        'El pago registrado no corresponde al procedimiento clasificado.',
+      );
     }
     if (!draftDocuments?.length) {
       throw new BadRequestException({
@@ -314,30 +459,12 @@ export class ItseService {
         },
       });
     }
-    const activePayment = draftPayments?.[0];
-    if (!activePayment) {
-      throw new BadRequestException({
-        message:
-          'Registra el pago simulado por derecho de trámite antes de presentar la solicitud.',
-        errors: {
-          payment: 'Registra el pago simulado vigente antes de presentar.',
-        },
-      });
-    }
-    if (
-      activePayment.procedureCode &&
-      activePayment.procedureCode !== draftProcedureCode
-    ) {
-      throw new ConflictException(
-        'El pago registrado no corresponde al procedimiento seleccionado. Anula el pago y registra uno nuevo.',
-      );
-    }
 
     const startedAt = new Date();
     const dueAt = await this.calculateDueAt(startedAt);
     await this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
-        where: { id, userId, status: RequestStatus.BORRADOR },
+        where: { id, userId, status: RequestStatus.PENDIENTE_PAGO },
         data: {
           ...fields,
           establishmentRiskDeclaration: asJsonField(fields.establishmentRiskDeclaration),
@@ -347,7 +474,7 @@ export class ItseService {
         },
       });
       if (result.count === 0) {
-        throw new NotFoundException('Borrador no encontrado.');
+        throw new NotFoundException('Solicitud no encontrada.');
       }
       await transaction.itseRequestHistory.create({
         data: {
@@ -355,8 +482,8 @@ export class ItseService {
           actorId: userId,
           action: 'SOLICITUD_PRESENTADA',
           description:
-            'El administrado presentó la solicitud para su revisión.',
-          fromStatus: RequestStatus.BORRADOR,
+            'El administrado presentó formalmente la solicitud con pago simulado y Anexo 4.',
+          fromStatus: RequestStatus.PENDIENTE_PAGO,
           toStatus: RequestStatus.PENDIENTE,
         },
       });
@@ -374,7 +501,6 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
-          procedureCode: dto.procedureCode,
           applicationCase: dto.applicationCase,
           establishmentFunctions: dto.establishmentFunctions,
           title: dto.title,
@@ -502,10 +628,13 @@ export class ItseService {
       await removeUploadedFile(file?.path);
       throw new NotFoundException('Solicitud no encontrada.');
     }
-    if (request.status !== RequestStatus.BORRADOR) {
+    if (
+      request.status !== RequestStatus.BORRADOR &&
+      request.status !== RequestStatus.PENDIENTE_PAGO
+    ) {
       await removeUploadedFile(file?.path);
       throw new BadRequestException(
-        'La declaración jurada inicial solo puede adjuntarse mientras la solicitud está en borrador.',
+        'La declaración jurada inicial solo puede adjuntarse antes de presentar la solicitud.',
       );
     }
     await validatePdfFile(file);
@@ -596,6 +725,15 @@ export class ItseService {
       throw new NotFoundException('Solicitud no encontrada.');
     }
     if (
+      currentRequest.status === RequestStatus.BORRADOR ||
+      currentRequest.status === RequestStatus.POR_CLASIFICAR ||
+      currentRequest.status === RequestStatus.PENDIENTE_PAGO
+    ) {
+      throw new BadRequestException(
+        'La solicitud aún no ha sido presentada formalmente para dictamen.',
+      );
+    }
+    if (
       currentRequest.status === RequestStatus.APROBADO ||
       currentRequest.status === RequestStatus.RECHAZADO
     ) {
@@ -658,12 +796,7 @@ export class ItseService {
       throw new NotFoundException('Solicitud no encontrada.');
     }
 
-    const receiptNumber = dto.receiptNumber.trim();
-    if (!receiptNumber) {
-      throw new BadRequestException(
-        'Ingresa el número de comprobante u operación.',
-      );
-    }
+    const explicitReceipt = dto.receiptNumber?.trim() || null;
 
     const paymentDate = dto.paymentDate
       ? new Date(dto.paymentDate)
@@ -678,18 +811,13 @@ export class ItseService {
         where: { itseRequestId, idempotencyKey: normalizedKey },
       });
       if (existingByKey) {
-        const sameProcedure =
-          !dto.procedureCode ||
-          existingByKey.procedureCode === dto.procedureCode;
+        const sameReceipt =
+          !explicitReceipt || existingByKey.receiptNumber === explicitReceipt;
         const sameDate =
           !dto.paymentDate ||
           existingByKey.paymentDate.toISOString().slice(0, 10) ===
             paymentDate.toISOString().slice(0, 10);
-        if (
-          existingByKey.receiptNumber === receiptNumber &&
-          sameProcedure &&
-          sameDate
-        ) {
+        if (sameReceipt && sameDate) {
           return existingByKey;
         }
         throw new UnprocessableEntityException(
@@ -698,25 +826,16 @@ export class ItseService {
       }
     }
 
-    if (request.status !== RequestStatus.BORRADOR) {
+    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
       throw new ConflictException(
-        'Solo se puede registrar el pago mientras la solicitud está en borrador.',
+        'El pago solo se registra después de que el funcionario clasifique el riesgo como Bajo o Medio y antes de presentar la solicitud.',
       );
     }
 
-    const procedureCode = dto.procedureCode ?? request.procedureCode;
+    const procedureCode = request.procedureCode;
     if (!procedureCode) {
-      throw new BadRequestException(
-        'Selecciona el procedimiento (riesgo bajo o medio) antes de registrar el pago.',
-      );
-    }
-    if (
-      request.procedureCode &&
-      dto.procedureCode &&
-      request.procedureCode !== dto.procedureCode
-    ) {
       throw new ConflictException(
-        'El procedimiento del pago no coincide con el seleccionado en el borrador.',
+        'La solicitud aún no tiene una clasificación de riesgo vigente.',
       );
     }
 
@@ -730,15 +849,12 @@ export class ItseService {
       );
     }
 
+    const receiptNumber =
+      explicitReceipt ??
+      `SIM-${limaDate(paymentDate).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
     const fee = getProcedureFee(procedureCode);
     try {
       return await this.prisma.$transaction(async (transaction) => {
-        if (!request.procedureCode) {
-          await transaction.itseRequest.update({
-            where: { id: itseRequestId },
-            data: { procedureCode },
-          });
-        }
         const payment = await transaction.payment.create({
           data: {
             receiptNumber,
@@ -823,9 +939,9 @@ export class ItseService {
       );
     }
 
-    if (request.status !== RequestStatus.BORRADOR) {
+    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
       throw new ConflictException(
-        'No se puede anular el pago después de presentar la solicitud.',
+        'No se puede anular el pago fuera del estado pendiente de pago.',
       );
     }
     if (payment.status === PaymentStatus.ANULADO) {
@@ -936,8 +1052,13 @@ export class ItseService {
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
-    if (currentRequest.status === RequestStatus.BORRADOR) {
-      throw new NotFoundException('Solicitud no encontrada.');
+    if (
+      currentRequest.status !== RequestStatus.PENDIENTE &&
+      currentRequest.status !== RequestStatus.OBSERVADO
+    ) {
+      throw new ConflictException(
+        'Solo se puede asignar inspector a una solicitud presentada.',
+      );
     }
 
     return this.prisma.$transaction(async (transaction) => {

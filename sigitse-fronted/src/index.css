@@ -83,6 +83,8 @@ body {
   text-transform: uppercase;
 }
 
+.badge-por_clasificar { background: #ede9fe; color: #5b21b6; }
+.badge-pendiente_pago { background: #fef9c3; color: #854d0e; }
 .badge-pendiente { background: #fef3c7; color: #92400e; }
 .badge-en_revision { background: #e0f2fe; color: #075985; }
 .badge-aprobado { background: #dcfce7; color: #166534; }

@@ -7,6 +7,8 @@ import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
+import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
+import { CompleteSubmissionModal } from '../components/CompleteSubmissionModal';
 import { ReviewModal } from '../components/ReviewModal';
 import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
@@ -51,6 +53,8 @@ export const Dashboard: React.FC = () => {
   // Estados para abrir modales
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
+  const [selectedClassifyId, setSelectedClassifyId] = useState<number | null>(null);
+  const [selectedCompleteRequest, setSelectedCompleteRequest] = useState<ItseRequest | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
@@ -199,6 +203,17 @@ export const Dashboard: React.FC = () => {
     setProfile(nextProfile);
     setProfileError('');
     if (user) updateUser({ ...user, name: nextProfile.name });
+  };
+
+  const statusLabels: Record<string, string> = {
+    BORRADOR: 'Borrador',
+    POR_CLASIFICAR: 'Por clasificar',
+    PENDIENTE_PAGO: 'Pendiente de pago',
+    PENDIENTE: 'Pendiente',
+    EN_REVISION: 'En revisión',
+    OBSERVADO: 'Observado',
+    APROBADO: 'Aprobado',
+    RECHAZADO: 'Rechazado',
   };
 
   const roleLabels: Record<User['role'], string> = {
@@ -447,7 +462,6 @@ export const Dashboard: React.FC = () => {
                   <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
                     <th style={{ padding: '0.75rem' }}>Expediente</th>
                     <th style={{ padding: '0.75rem' }}>Última edición</th>
-                    <th style={{ padding: '0.75rem' }}>Pago</th>
                     <th style={{ padding: '0.75rem' }}>Documentos</th>
                     <th style={{ padding: '0.75rem' }}>Acciones</th>
                   </tr>
@@ -460,9 +474,6 @@ export const Dashboard: React.FC = () => {
                       </td>
                       <td style={{ padding: '0.75rem' }}>
                         {new Date(draft.updatedAt).toLocaleDateString('es-PE')}
-                      </td>
-                      <td style={{ padding: '0.75rem' }}>
-                        {draft.payment ? `Registrado (S/ ${draft.payment.amount.toFixed(2)})` : 'Pendiente'}
                       </td>
                       <td style={{ padding: '0.75rem' }}>{draft.documents?.length ?? 0}</td>
                       <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem' }}>
@@ -550,7 +561,7 @@ export const Dashboard: React.FC = () => {
                           <span
                             className={`badge badge-${req.status?.toLowerCase() || 'pendiente'}`}
                           >
-                            {req.status || 'PENDIENTE'}
+                            {statusLabels[req.status] ?? req.status ?? 'Pendiente'}
                           </span>
                         </td>
                         <td style={{ padding: '0.75rem' }}>
@@ -567,7 +578,7 @@ export const Dashboard: React.FC = () => {
                         </td>
                         <td style={{ padding: '0.75rem' }}>{req.documents?.length ?? 0}</td>
                         <td style={{ padding: '0.75rem' }}>{req.history?.length ?? 0}</td>
-                        <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem' }}>
+                        <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                           <button
                             onClick={() => setSelectedDetailId(req.id)}
                             className="request-detail-button"
@@ -575,7 +586,39 @@ export const Dashboard: React.FC = () => {
                             Ver detalle
                           </button>
 
-                          {user?.role === Role.FUNCIONARIO && (
+                          {user?.role === Role.ADMINISTRADO && req.status === 'PENDIENTE_PAGO' && (
+                            <button
+                              onClick={() => setSelectedCompleteRequest(req)}
+                              style={{
+                                background: '#10b981',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '0.4rem 0.8rem',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Pagar y presentar
+                            </button>
+                          )}
+
+                          {user?.role === Role.FUNCIONARIO && req.status === 'POR_CLASIFICAR' && (
+                            <button
+                              onClick={() => setSelectedClassifyId(req.id)}
+                              style={{
+                                background: '#7c3aed',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '0.4rem 0.8rem',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Clasificar riesgo
+                            </button>
+                          )}
+
+                          {user?.role === Role.FUNCIONARIO && ['PENDIENTE', 'EN_REVISION', 'OBSERVADO'].includes(req.status) && (
                             <button
                               onClick={() => setSelectedReviewId(req.id)}
                               style={{
@@ -600,7 +643,7 @@ export const Dashboard: React.FC = () => {
                             </button>
                           )}
 
-                          {user?.role === Role.FUNCIONARIO && (
+                          {user?.role === Role.FUNCIONARIO && ['PENDIENTE', 'OBSERVADO'].includes(req.status) && (
                             <button
                               onClick={() => setSelectedAssignId(req.id)}
                               style={{
@@ -640,6 +683,20 @@ export const Dashboard: React.FC = () => {
           onSuccess={refreshAdministradoData}
         />
       )}
+      <ClassifyRiskModal
+        key={selectedClassifyId ?? 'classify-closed'}
+        requestId={selectedClassifyId}
+        isOpen={!!selectedClassifyId}
+        onClose={() => setSelectedClassifyId(null)}
+        onSuccess={fetchRequests}
+      />
+      <CompleteSubmissionModal
+        key={selectedCompleteRequest?.id ?? 'complete-closed'}
+        request={selectedCompleteRequest}
+        isOpen={!!selectedCompleteRequest}
+        onClose={() => setSelectedCompleteRequest(null)}
+        onSuccess={fetchRequests}
+      />
       {(() => {
         const selectedReviewCanApprove = Boolean(
           requests.find((request) => request.id === selectedReviewId)?.inspectionRespondedAt,

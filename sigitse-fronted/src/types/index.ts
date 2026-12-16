@@ -11,6 +11,8 @@ export type Role = (typeof Role)[keyof typeof Role];
 
 export const RequestStatus = {
   BORRADOR: 'BORRADOR',
+  POR_CLASIFICAR: 'POR_CLASIFICAR',
+  PENDIENTE_PAGO: 'PENDIENTE_PAGO',
   PENDIENTE: 'PENDIENTE',
   EN_REVISION: 'EN_REVISION',
   OBSERVADO: 'OBSERVADO',
@@ -19,6 +21,7 @@ export const RequestStatus = {
 } as const;
 
 export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
+export type RiskLevel = 'BAJO' | 'MEDIO' | 'ALTO' | 'MUY_ALTO';
 
 export interface User {
   id: number;
@@ -85,6 +88,10 @@ export interface ItseHistoryEntry {
 
 export interface ItseRequest {
   procedureCode?: ItseProcedureCode | null;
+  riskLevel?: RiskLevel | null;
+  riskCriterion?: string | null;
+  riskClassifiedAt?: string | null;
+  riskClassifiedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
   applicationCase: (typeof applicationCaseOptions)[number]['value'] | null;
   establishmentFunctions: (typeof establishmentFunctionOptions)[number]['value'][];
   id: number;

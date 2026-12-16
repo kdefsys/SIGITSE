@@ -2,19 +2,16 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import api from '../api/axios';
-import type { ApplicantProfile, ItseDocument, ItseProcedureCode, ItseRequest, Payment } from '../types';
+import type { ApplicantProfile, ItseDocument, ItseRequest } from '../types';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import {
   applicationCaseOptions,
   establishmentFunctionOptions,
   itseProcedureLabel,
-  procedureCodeOptions,
-  SIMULATED_PAYMENT_NOTICE,
 } from '../itse-options';
 import { riskCriterionOptions, type EstablishmentRiskDeclaration } from '../risk-declaration-options';
 
 interface DraftFields {
-  procedureCode: string;
   applicationCase: string;
   title: string;
   description: string;
@@ -86,7 +83,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
     const country = profile?.phoneCountry || draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
     const prefix = isSupportedCountry(country) ? `+${getCountryCallingCode(country)}` : '';
     return {
-    procedureCode: draft?.procedureCode ?? '',
     applicationCase: draft?.applicationCase ?? '',
     title: draft?.title ?? '',
     description: draft?.description ?? '',
@@ -126,21 +122,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
   const [uploadedSwornDeclarations, setUploadedSwornDeclarations] = useState<ItseDocument[]>(
     () => draft?.documents?.filter((doc) => doc.documentType === 'DECLARACION_JURADA') ?? [],
   );
-  const [payments, setPayments] = useState<Payment[]>(() => draft?.payments ?? (draft?.payment ? [draft.payment] : []));
-  const [paymentReceipt, setPaymentReceipt] = useState('');
-  const [paymentDate, setPaymentDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [paymentError, setPaymentError] = useState('');
-  const [paymentLoading, setPaymentLoading] = useState(false);
-  const [annullingPaymentId, setAnnullingPaymentId] = useState<number | null>(null);
-  const [annulReason, setAnnulReason] = useState('');
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
   const [action, setAction] = useState<'draft' | 'present' | null>(null);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const loading = action !== null || paymentLoading;
-  const activePayment = payments.find((item) => (item.status ?? 'REGISTRADO') === 'REGISTRADO') ?? null;
-  const annulledPayments = payments.filter((item) => item.status === 'ANULADO');
-  const selectedFee = procedureCodeOptions.find((option) => option.value === fields.procedureCode);
+  const loading = action !== null;
 
   if (!isOpen) return null;
 
@@ -219,95 +205,9 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
     return { values, numericValues, country, validPhone };
   };
 
-  const registerSimulatedPayment = async () => {
-    if (loading) return;
-    setPaymentError('');
-    setError('');
-    const receipt = paymentReceipt.trim();
-    if (!fields.procedureCode) {
-      setFieldErrors((current) => ({ ...current, procedureCode: 'Selecciona el procedimiento antes de registrar el pago.' }));
-      document.getElementById('request-procedureCode')?.focus();
-      return;
-    }
-    if (!receipt) {
-      setPaymentError('Ingresa el número de comprobante u operación.');
-      document.getElementById('request-payment-receipt')?.focus();
-      return;
-    }
-    setPaymentLoading(true);
-    try {
-      let id = savedDraftId;
-      if (!id) {
-        const { values, numericValues } = buildDraftPayload();
-        const draftResponse = await api.post<ItseRequest>('/itse/drafts', {
-          ...values,
-          ...numericValues,
-          procedureCode: (values.procedureCode || null) as ItseProcedureCode | null,
-          applicantCondition: values.applicantCondition || null,
-          applicationCase: values.applicationCase || null,
-          establishmentFunctions,
-          establishmentRiskDeclaration: riskDeclaration,
-        });
-        id = draftResponse.data.id;
-        setSavedDraftId(id);
-      }
-      const response = await api.post<Payment>(
-        `/itse/${id}/payment`,
-        {
-          receiptNumber: receipt,
-          paymentDate: paymentDate || undefined,
-          procedureCode: fields.procedureCode,
-        },
-        { headers: { 'Idempotency-Key': crypto.randomUUID() } },
-      );
-      setPayments((current) => [response.data, ...current]);
-      setPaymentReceipt('');
-      await onSuccess();
-    } catch (err: unknown) {
-      const msg = axios.isAxiosError<{ message?: string | string[] }>(err)
-        ? err.response?.data?.message
-        : undefined;
-      setPaymentError(Array.isArray(msg) ? msg.join(', ') : msg || 'No se pudo registrar el pago simulado.');
-    } finally {
-      setPaymentLoading(false);
-    }
-  };
-
-  const confirmAnnulPayment = async (paymentId: number) => {
-    if (loading || !savedDraftId) return;
-    const reason = annulReason.trim();
-    if (!reason) {
-      setPaymentError('Indica el motivo de la anulación.');
-      return;
-    }
-    setPaymentLoading(true);
-    setPaymentError('');
-    try {
-      const response = await api.post<Payment>(
-        `/itse/${savedDraftId}/payment/${paymentId}/annul`,
-        { reason },
-        { headers: { 'Idempotency-Key': crypto.randomUUID() } },
-      );
-      setPayments((current) =>
-        current.map((item) => (item.id === response.data.id ? response.data : item)),
-      );
-      setAnnullingPaymentId(null);
-      setAnnulReason('');
-      await onSuccess();
-    } catch (err: unknown) {
-      const msg = axios.isAxiosError<{ message?: string | string[] }>(err)
-        ? err.response?.data?.message
-        : undefined;
-      setPaymentError(Array.isArray(msg) ? msg.join(', ') : msg || 'No se pudo anular el pago.');
-    } finally {
-      setPaymentLoading(false);
-    }
-  };
-
   const save = async (present: boolean) => {
     if (loading) return;
     setError('');
-    setPaymentError('');
     const { values, numericValues, country, validPhone } = buildDraftPayload();
     const errors: FieldErrors = {};
     const selectedFunctionsError = present && !establishmentFunctions.length ? 'Selecciona al menos una función del establecimiento.' : '';
@@ -409,20 +309,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         return;
       }
     }
-    if (present && !swornFile && uploadedSwornDeclarations.length === 0) {
-      setSwornError('Adjunta la Declaración Jurada (Anexo 4) en PDF antes de presentar la solicitud.');
-      setError('Adjunta la Declaración Jurada (Anexo 4) en PDF.');
-      document.getElementById('request-sworn-declaration')?.focus();
-      return;
-    }
-
-    if (present && !activePayment) {
-      setPaymentError('Registra el pago simulado vigente antes de presentar la solicitud.');
-      setError('Registra el pago simulado vigente antes de presentar.');
-      document.getElementById('request-payment-receipt')?.focus();
-      return;
-    }
-
     setAction(present ? 'present' : 'draft');
     let id = savedDraftId;
     let saved = false;
@@ -435,7 +321,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         ])),
       } : riskDeclaration;
       const payload = { ...values, ...numericValues,
-        procedureCode: (values.procedureCode || null) as ItseProcedureCode | null,
         applicantCondition: values.applicantCondition || null,
         applicationCase: values.applicationCase || null, establishmentFunctions,
         establishmentRiskDeclaration: declarationToSave };
@@ -459,11 +344,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         setSwornError('');
       }
 
-      if (present) await api.post(`/itse/${id}/submit`);
+      if (present) await api.post(`/itse/${id}/request-classification`);
       await onSuccess();
       onClose();
     } catch (err: unknown) {
-      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string; establishmentRiskDeclaration?: string; swornDeclaration?: string; payment?: string } }>(err)
+      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string; establishmentRiskDeclaration?: string; swornDeclaration?: string } }>(err)
         ? err.response?.data
         : undefined;
       const message = response?.message;
@@ -473,10 +358,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         if (response.errors.swornDeclaration) {
           setSwornError(response.errors.swornDeclaration);
           document.getElementById('request-sworn-declaration')?.focus();
-        }
-        if (response.errors.payment) {
-          setPaymentError(response.errors.payment);
-          document.getElementById('request-payment-receipt')?.focus();
         }
         const firstField = Object.keys(response.errors).find((key): key is FieldName => key in fields);
         if (firstField) {
@@ -503,18 +384,13 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       'aria-describedby': fieldErrors[name] ? `request-${name}-error` : undefined,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => changeField(name, e.target.value),
       readOnly: profileField,
-      disabled: (profileField && (name === 'applicantDocumentType' || name === 'applicantPhoneCountry')) || (name === 'procedureCode' && Boolean(activePayment)),
+      disabled: profileField && (name === 'applicantDocumentType' || name === 'applicantPhoneCountry'),
       style: { ...inputStyle, border: fieldErrors[name] ? '1px solid #dc2626' : inputStyle.border },
     };
     return (
       <div style={{ marginBottom: '1rem', flex: 1, minWidth: 0 }}>
         <label htmlFor={props.id} style={labelStyle}>{label} {props.required && <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>}</label>
-        {name === 'procedureCode'
-          ? <select {...props}>
-              <option value="">Selecciona una opción</option>
-              {procedureCodeOptions.map(({ value, label: optionLabel }) => <option key={value} value={value}>{optionLabel}</option>)}
-            </select>
-          : name === 'applicationCase'
+        {name === 'applicationCase'
           ? <select {...props}>
               <option value="">Selecciona una opción</option>
               {applicationCaseOptions.map(({ value, label: optionLabel }) => <option key={value} value={value}>{optionLabel}</option>)}
@@ -557,17 +433,15 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         style={{ width: '520px', maxWidth: 'calc(100vw - 2rem)', maxHeight: '90vh', overflowY: 'auto', background: '#fff' }}>
         <h3 id="request-form-title" style={{ marginBottom: '1rem' }}>{draft ? 'Editar solicitud ITSE' : 'Nueva solicitud ITSE'}</h3>
         {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{error}</p>}
-        <p style={{ color: '#64748b', fontSize: '0.85rem' }}>
-          * Campos obligatorios para presentar. Puedes guardar un borrador incompleto.
-          Al presentar comenzará el plazo de 9 días hábiles.
+        <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
+          1) Envía tus datos y el Anexo 2 para que el funcionario clasifique el nivel de riesgo (Anexo 3).
+          2) Si resulta Bajo o Medio, podrás simular el pago de la tasa oficial, adjuntar tu Anexo 4 y presentar formalmente (ahí inicia el plazo de 9 días hábiles).
         </p>
         <form noValidate onSubmit={(e) => { e.preventDefault(); void save(true); }}>
           <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <h4>Datos del procedimiento</h4>
             <label htmlFor="request-procedure-type" style={labelStyle}>Tipo de ITSE</label>
             <input id="request-procedure-type" value={itseProcedureLabel} readOnly style={{ ...inputStyle, background: '#f1f5f9', marginBottom: '1rem' }} />
-            {field('procedureCode', 'Procedimiento y tasa referencial')}
-            {activePayment && <p style={{ color: '#64748b', fontSize: '0.82rem', marginTop: '-0.6rem', marginBottom: '0.8rem' }}>Anula el pago registrado para cambiar el procedimiento.</p>}
             {field('applicationCase', 'Supuesto de aplicación')}
             <h4>Datos del solicitante</h4>
             <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Tus datos personales provienen de tu cuenta. Puedes actualizarlos desde “Mi cuenta”.</p>
@@ -699,9 +573,9 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
             </div>
             {field('description', 'Detalle u observaciones adicionales (opcional)', 'text', 'Información adicional relevante para la revisión')}
             <div style={{ marginBottom: '1.5rem', padding: '0.9rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
-              <h4 style={{ marginBottom: '0.4rem' }}>Declaración Jurada de Cumplimiento de Condiciones de Seguridad (Anexo 4)</h4>
+              <h4 style={{ marginBottom: '0.4rem' }}>Declaración Jurada de Cumplimiento de Condiciones de Seguridad (Anexo 4 · opcional en esta etapa)</h4>
               <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-                Descarga el formato oficial, complétalo, fírmalo y adjúntalo en PDF (máximo 10 MB). Es obligatorio para presentar la solicitud.
+                Puedes descargar el formato oficial ahora o adjuntar el PDF firmado luego de que el funcionario clasifique el riesgo (antes de presentar formalmente).
               </p>
               <div style={{ marginBottom: '0.75rem' }}>
                 <button type="button" onClick={() => void downloadAnnex4()} disabled={downloadingFormat} style={btnSecondaryStyle}>
@@ -721,7 +595,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                 </ul>
               )}
               <label htmlFor="request-sworn-declaration" style={labelStyle}>
-                Adjuntar Declaración Jurada firmada (PDF) <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>
+                Adjuntar Declaración Jurada firmada (PDF)
               </label>
               <input
                 id="request-sworn-declaration"
@@ -737,95 +611,12 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
               {swornError && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.4rem' }}>{swornError}</p>}
               <p style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '0.5rem' }}>{ACADEMIC_WATERMARK}</p>
             </div>
-            <div style={{ marginBottom: '1.5rem', padding: '0.9rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
-              <h4 style={{ marginBottom: '0.4rem' }}>Pago simulado por derecho de trámite</h4>
-              <p style={{ color: '#0f766e', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.6rem' }}>
-                {SIMULATED_PAYMENT_NOTICE}
-              </p>
-              {activePayment ? (
-                <div style={{ fontSize: '0.88rem' }}>
-                  <p style={{ marginBottom: '0.35rem' }}>
-                    <strong>Pago registrado:</strong> Comprobante <strong>{activePayment.receiptNumber}</strong> · Tasa S/ {activePayment.amount.toFixed(2)} · Fecha {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(activePayment.paymentDate))}
-                  </p>
-                  {annullingPaymentId === activePayment.id ? (
-                    <div style={{ marginTop: '0.6rem' }}>
-                      <label htmlFor="request-payment-annul-reason" style={labelStyle}>Motivo de anulación</label>
-                      <input
-                        id="request-payment-annul-reason"
-                        value={annulReason}
-                        onChange={(event) => setAnnulReason(event.target.value)}
-                        placeholder="Ej: Corrección del número de comprobante o procedimiento"
-                        style={inputStyle}
-                      />
-                      <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                        <button type="button" onClick={() => { setAnnullingPaymentId(null); setAnnulReason(''); setPaymentError(''); }} style={btnSecondaryStyle}>
-                          Cancelar
-                        </button>
-                        <button type="button" onClick={() => void confirmAnnulPayment(activePayment.id)} style={{ ...btnSecondaryStyle, background: '#fee2e2', color: '#991b1b' }}>
-                          Confirmar anulación
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => { setAnnullingPaymentId(activePayment.id); setPaymentError(''); }} style={{ ...btnSecondaryStyle, marginTop: '0.4rem' }}>
-                      Anular pago
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div>
-                  <p style={{ fontSize: '0.85rem', color: '#475569', marginBottom: '0.65rem' }}>
-                    {selectedFee
-                      ? `Importe calculado por el sistema (${selectedFee.displayCode}): S/ ${selectedFee.amount.toFixed(2)}`
-                      : 'Selecciona el procedimiento arriba para ver la tasa aplicable.'}
-                  </p>
-                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.65rem' }}>
-                    <div style={{ flex: 1, minWidth: '180px' }}>
-                      <label htmlFor="request-payment-receipt" style={labelStyle}>Número de recibo / operación</label>
-                      <input
-                        id="request-payment-receipt"
-                        value={paymentReceipt}
-                        onChange={(event) => { setPaymentReceipt(event.target.value); setPaymentError(''); }}
-                        placeholder="REC-2026-0001"
-                        style={inputStyle}
-                      />
-                    </div>
-                    <div style={{ width: '165px' }}>
-                      <label htmlFor="request-payment-date" style={labelStyle}>Fecha de pago</label>
-                      <input
-                        id="request-payment-date"
-                        type="date"
-                        value={paymentDate}
-                        onChange={(event) => setPaymentDate(event.target.value)}
-                        style={inputStyle}
-                      />
-                    </div>
-                  </div>
-                  <button type="button" onClick={() => void registerSimulatedPayment()} disabled={paymentLoading} style={btnSecondaryStyle}>
-                    {paymentLoading ? 'Registrando pago...' : 'Registrar pago simulado'}
-                  </button>
-                </div>
-              )}
-              {paymentError && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.5rem' }}>{paymentError}</p>}
-              {annulledPayments.length > 0 && (
-                <div style={{ marginTop: '0.75rem', borderTop: '1px solid #cbd5e1', paddingTop: '0.5rem', fontSize: '0.82rem', color: '#475569' }}>
-                  <strong>Pagos anulados ({annulledPayments.length}):</strong>
-                  <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem' }}>
-                    {annulledPayments.map((item) => (
-                      <li key={item.id}>
-                        {item.receiptNumber} · S/ {item.amount.toFixed(2)} — Anulado: {item.annulmentReason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" onClick={onClose} style={btnSecondaryStyle}>Cancelar</button>
               <button type="button" onClick={() => void save(false)} style={btnSecondaryStyle}>
                 {action === 'draft' ? 'Guardando...' : 'Guardar borrador'}
               </button>
-              <button type="submit" className="btn-primary">{action === 'present' ? 'Presentando...' : 'Presentar solicitud'}</button>
+              <button type="submit" className="btn-primary">{action === 'present' ? 'Enviando...' : 'Enviar para clasificación de riesgo'}</button>
             </div>
           </fieldset>
         </form>

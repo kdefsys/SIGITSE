@@ -6,11 +6,13 @@ import {
   ItseProcedureCode,
   PaymentStatus,
   Prisma,
+  RiskLevel,
 } from '@prisma/client';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
   inspector: { select: { id: true, name: true, email: true } },
+  riskClassifiedBy: { select: { id: true, name: true, email: true } },
   payments: {
     select: {
       id: true,
@@ -85,6 +87,10 @@ export interface ItseRequestHistoryDto {
 
 export interface ItseRequestResponseDto {
   procedureCode: ItseProcedureCode | null;
+  riskLevel: RiskLevel | null;
+  riskCriterion: string | null;
+  riskClassifiedAt: Date | null;
+  riskClassifiedBy: ItseRequestPersonDto | null;
   applicationCase: ItseApplicationCase | null;
   establishmentFunctions: EstablishmentFunction[];
   id: number;
@@ -136,6 +142,10 @@ export function toItseRequestResponseDto(
     ) ?? null;
   return {
     procedureCode: request.procedureCode,
+    riskLevel: request.riskLevel,
+    riskCriterion: request.riskCriterion,
+    riskClassifiedAt: request.riskClassifiedAt,
+    riskClassifiedBy: request.riskClassifiedBy,
     applicationCase: request.applicationCase,
     establishmentFunctions: request.establishmentFunctions,
     id: request.id,
