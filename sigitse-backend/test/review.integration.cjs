@@ -120,7 +120,6 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         .expect(403);
     }
     const draftData = {
-      procedureCode: 'SIG_ITSE_B',
       applicationCase: 'NO_REQUIERE_LICENCIA',
       establishmentFunctions: ['COMERCIO', 'ALMACEN'],
       title: 'Regression test',
@@ -301,7 +300,6 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
       .send({
-        procedureCode: 'SIG_ITSE_B',
         applicationCase: 'MODIFICACION_AMPLIACION',
         establishmentFunctions: ['EDUCACION', 'OFICINAS_ADMINISTRATIVAS'],
         applicantCondition: 'REPRESENTANTE_LEGAL',
@@ -319,6 +317,58 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentRiskDeclaration: validRiskDeclaration,
       })
       .expect(200);
+    await api
+      .post(`/itse/${caseId}/submit`)
+      .auth(owner, { type: 'bearer' })
+      .expect(409);
+    const forRisk = await api
+      .post(`/itse/${caseId}/request-classification`)
+      .auth(owner, { type: 'bearer' })
+      .expect(201);
+    assert.equal(forRisk.body.status, 'POR_CLASIFICAR');
+    assert.equal(forRisk.body.dueAt, null);
+    for (const token of [admin, inspector, owner]) {
+      await api
+        .patch(`/itse/${caseId}/classify-risk`)
+        .auth(token, { type: 'bearer' })
+        .send({ riskLevel: 'MEDIO', criterion: 'Forbidden' })
+        .expect(403);
+    }
+    const classified = await api
+      .patch(`/itse/${caseId}/classify-risk`)
+      .auth(funcionario, { type: 'bearer' })
+      .send({ riskLevel: 'MEDIO', criterion: 'Edificación educativa hasta 4 pisos' })
+      .expect(200);
+    assert.equal(classified.body.status, 'PENDIENTE_PAGO');
+    assert.equal(classified.body.procedureCode, 'SIG_ITSE_M');
+    const missingPay = await api
+      .post(`/itse/${caseId}/submit`)
+      .auth(owner, { type: 'bearer' })
+      .expect(400);
+    assert.ok(missingPay.body.errors.payment);
+    const pay1 = await api
+      .post(`/itse/${caseId}/payment`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'reg-pay-1')
+      .send({})
+      .expect(201);
+    assert.equal(pay1.body.amount, 125.3);
+    assert.equal(pay1.body.status, 'REGISTRADO');
+    assert.ok(pay1.body.receiptNumber.startsWith('SIM-'));
+    const annulled = await api
+      .post(`/itse/${caseId}/payment/${pay1.body.id}/annul`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'annul-pay-1')
+      .send({ reason: 'Prueba de anulación antes de presentar' })
+      .expect(201);
+    assert.equal(annulled.body.status, 'ANULADO');
+    const pay2 = await api
+      .post(`/itse/${caseId}/payment`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'reg-pay-2')
+      .send({})
+      .expect(201);
+    assert.equal(pay2.body.amount, 125.3);
     const missingDj = await api
       .post(`/itse/${caseId}/submit`)
       .auth(owner, { type: 'bearer' })
@@ -345,43 +395,6 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .get(`/itse/${caseId}/documents/${dj.body.id}/download`)
       .auth(owner, { type: 'bearer' })
       .expect(200);
-    const missingPay = await api
-      .post(`/itse/${caseId}/submit`)
-      .auth(owner, { type: 'bearer' })
-      .expect(400);
-    assert.ok(missingPay.body.errors.payment);
-    const pay1 = await api
-      .post(`/itse/${caseId}/payment`)
-      .auth(owner, { type: 'bearer' })
-      .set('Idempotency-Key', 'reg-pay-1')
-      .send({ receiptNumber: `REC-${caseId}-A`, paymentDate: '2026-12-16' })
-      .expect(201);
-    assert.equal(pay1.body.amount, 104.7);
-    assert.equal(pay1.body.status, 'REGISTRADO');
-    await api
-      .patch(`/itse/${caseId}/draft`)
-      .auth(owner, { type: 'bearer' })
-      .send({ procedureCode: 'SIG_ITSE_M' })
-      .expect(409);
-    const annulled = await api
-      .post(`/itse/${caseId}/payment/${pay1.body.id}/annul`)
-      .auth(owner, { type: 'bearer' })
-      .set('Idempotency-Key', 'annul-pay-1')
-      .send({ reason: 'Cambio a riesgo medio' })
-      .expect(201);
-    assert.equal(annulled.body.status, 'ANULADO');
-    await api
-      .patch(`/itse/${caseId}/draft`)
-      .auth(owner, { type: 'bearer' })
-      .send({ procedureCode: 'SIG_ITSE_M' })
-      .expect(200);
-    const pay2 = await api
-      .post(`/itse/${caseId}/payment`)
-      .auth(owner, { type: 'bearer' })
-      .set('Idempotency-Key', 'reg-pay-2')
-      .send({ receiptNumber: `REC-${caseId}-B`, paymentDate: '2026-12-16' })
-      .expect(201);
-    assert.equal(pay2.body.amount, 125.3);
     await api
       .post(`/itse/${caseId}/submit`)
       .auth(owner, { type: 'bearer' })
