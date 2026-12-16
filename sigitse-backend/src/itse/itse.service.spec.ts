@@ -9,6 +9,9 @@ import {
   DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
+  PaymentStatus,
+  Prisma,
   Role,
 } from '@prisma/client';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -16,8 +19,10 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
@@ -54,7 +59,10 @@ describe('ItseService', () => {
     },
     itseRequestHistory: { create: jest.fn<() => Promise<unknown>>() },
     document: { create: jest.fn<() => Promise<unknown>>() },
-    payment: { create: jest.fn<() => Promise<unknown>>() },
+    payment: {
+      create: jest.fn<() => Promise<unknown>>(),
+      update: jest.fn<() => Promise<unknown>>(),
+    },
   };
   const prismaMock = {
     itseRequest: {
@@ -64,6 +72,7 @@ describe('ItseService', () => {
     },
     businessHoliday: { findMany: jest.fn<() => Promise<unknown>>() },
     document: { findFirst: jest.fn<() => Promise<unknown>>() },
+    payment: { findFirst: jest.fn<() => Promise<unknown>>() },
     $transaction: jest.fn(
       async (
         callback: (transaction: typeof transactionMock) => Promise<unknown>,
@@ -74,8 +83,12 @@ describe('ItseService', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    prismaMock.businessHoliday.findMany.mockReset();
     prismaMock.businessHoliday.findMany.mockResolvedValue([]);
+    prismaMock.user.findUnique.mockReset();
     prismaMock.user.findUnique.mockResolvedValue(validApplicantProfile);
+    prismaMock.payment.findFirst.mockReset();
+    prismaMock.payment.findFirst.mockResolvedValue(null);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ItseService,
@@ -264,6 +277,7 @@ describe('ItseService', () => {
     prismaMock.itseRequest.findFirst
       .mockResolvedValueOnce({
         id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
         applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
         establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
@@ -286,9 +300,17 @@ describe('ItseService', () => {
         establishmentOperatingFloors: 'Sótano, 1, 2',
         establishmentRiskDeclaration: validRiskDeclaration,
         documents: [{ id: 1 }],
+        payments: [
+          {
+            id: 1,
+            procedureCode: ItseProcedureCode.SIG_ITSE_B,
+            amount: 104.7,
+          },
+        ],
       })
       .mockResolvedValueOnce({
         id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
         applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
         establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
@@ -301,7 +323,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -379,7 +401,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -415,7 +437,7 @@ describe('ItseService', () => {
         inspectorId: 8,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: { id: 8, name: 'Inspector', email: 'inspector@example.com' },
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -448,7 +470,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -500,7 +522,7 @@ describe('ItseService', () => {
     await expect(
       service.registerPayment(
         12,
-        { receiptNumber: 'receipt-1', amount: 25 },
+        { receiptNumber: 'receipt-1' },
         5,
         Role.ADMINISTRADO,
       ),
@@ -706,6 +728,7 @@ describe('ItseService', () => {
   it('rejects presenting a draft without an attached Annex 4 sworn declaration', async () => {
     prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
       id: 21,
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
       applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
       establishmentFunctions: [EstablishmentFunction.COMERCIO],
       title: 'Local',
@@ -795,6 +818,184 @@ describe('ItseService', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('registers simulated payment with server fee, handles duplicates, and supports idempotency', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      id: 21,
+      status: 'BORRADOR',
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+    });
+    const createdPayment = {
+      id: 30,
+      receiptNumber: 'REC-100',
+      amount: 104.7,
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+      status: PaymentStatus.REGISTRADO,
+      paymentDate: new Date('2026-12-16T00:00:00.000Z'),
+      idempotencyKey: 'pay-key-1',
+    };
+    transactionMock.payment.create.mockResolvedValueOnce(createdPayment);
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    const registered = await service.registerPayment(
+      21,
+      { receiptNumber: 'REC-100', paymentDate: '2026-12-16' },
+      5,
+      Role.ADMINISTRADO,
+      'pay-key-1',
+    );
+    expect(registered).toEqual(createdPayment);
+    expect(transactionMock.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amount: 104.7,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        status: PaymentStatus.REGISTRADO,
+        idempotencyKey: 'pay-key-1',
+      }),
+    });
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(createdPayment);
+    const retry = await service.registerPayment(
+      21,
+      { receiptNumber: 'REC-100', paymentDate: '2026-12-16' },
+      5,
+      Role.ADMINISTRADO,
+      'pay-key-1',
+    );
+    expect(retry).toEqual(createdPayment);
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(createdPayment);
+    await expect(
+      service.registerPayment(
+        21,
+        { receiptNumber: 'REC-999' },
+        5,
+        Role.ADMINISTRADO,
+        'pay-key-1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce({ id: 30 });
+    await expect(
+      service.registerPayment(
+        21,
+        { receiptNumber: 'REC-101' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    prismaMock.payment.findFirst.mockResolvedValue(null);
+    transactionMock.payment.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5.22.0',
+      }),
+    );
+    await expect(
+      service.registerPayment(
+        21,
+        { receiptNumber: 'REC-DUP' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('annuls a draft payment idempotently with reason and rejects changing procedure while paid', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+      payments: [{ id: 30 }],
+    });
+    await expect(
+      service.updateDraft(21, 5, { procedureCode: ItseProcedureCode.SIG_ITSE_M }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Error' },
+        5,
+        Role.ADMINISTRADO,
+        '',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      id: 21,
+      status: 'BORRADOR',
+    });
+    const active = {
+      id: 30,
+      receiptNumber: 'REC-100',
+      status: PaymentStatus.REGISTRADO,
+      annulmentIdempotencyKey: null,
+      annulmentReason: null,
+    };
+    const annulled = {
+      ...active,
+      status: PaymentStatus.ANULADO,
+      annulmentReason: 'Cambio de riesgo',
+      annulmentIdempotencyKey: 'annul-1',
+    };
+    prismaMock.payment.findFirst.mockResolvedValueOnce(active);
+    transactionMock.payment.update.mockResolvedValueOnce(annulled);
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    const res = await service.annulPayment(
+      21,
+      30,
+      { reason: '  Cambio de riesgo  ' },
+      5,
+      Role.ADMINISTRADO,
+      'annul-1',
+    );
+    expect(res.status).toBe(PaymentStatus.ANULADO);
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'PAGO_ANULADO' }),
+    });
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(annulled);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Cambio de riesgo' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-1',
+      ),
+    ).resolves.toEqual(annulled);
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(annulled);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Otro motivo' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    prismaMock.payment.findFirst.mockResolvedValueOnce(active);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Tarde' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-2',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('denies the administrator access to expedientes', async () => {
