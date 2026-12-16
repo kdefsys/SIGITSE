@@ -4,7 +4,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, RequestStatus, Role } from '@prisma/client';
+import { DocumentType, Prisma, RequestStatus, Role } from '@prisma/client';
+import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
@@ -25,10 +26,16 @@ import {
   toItseRequestResponseDto,
 } from './dto/itse-request-response.dto';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
+import {
+  listReferenceFormats,
+  resolveReferenceFormat,
+} from './academic-notice';
+import { removeUploadedFile, validatePdfFile } from './pdf-validation';
 
 const HISTORY_ACTION = {
   RECEIVED: 'SOLICITUD_RECIBIDA',
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
+  SWORN_DECLARATION_UPLOADED: 'DECLARACION_JURADA_ADJUNTADA',
   PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
   INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
   INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
@@ -224,6 +231,11 @@ export class ItseService {
         establishmentFloorCount: true,
         establishmentOperatingFloors: true,
         establishmentRiskDeclaration: true,
+        documents: {
+          where: { documentType: DocumentType.DECLARACION_JURADA },
+          select: { id: true },
+          take: 1,
+        },
       },
     });
     if (!draft) {
@@ -234,6 +246,16 @@ export class ItseService {
       ...(await this.getApplicantProfile(userId)),
     });
     validateRequestFields(fields, true);
+    if (!draft.documents?.length) {
+      throw new BadRequestException({
+        message:
+          'Adjunta la Declaración Jurada (Anexo 4) en PDF antes de presentar la solicitud.',
+        errors: {
+          swornDeclaration:
+            'Adjunta la Declaración Jurada (Anexo 4) en formato PDF.',
+        },
+      });
+    }
 
     const startedAt = new Date();
     const dueAt = await this.calculateDueAt(startedAt);
@@ -369,6 +391,78 @@ export class ItseService {
     });
 
     return request !== null;
+  }
+
+  listFormats() {
+    return listReferenceFormats();
+  }
+
+  getFormatForDownload(code: string) {
+    const format = resolveReferenceFormat(code);
+    if (!format || !existsSync(format.filePath)) {
+      throw new NotFoundException('Formato no encontrado.');
+    }
+    return format;
+  }
+
+  async attachSwornDeclaration(
+    itseRequestId: number,
+    file: Express.Multer.File,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.ADMINISTRADO) {
+      await removeUploadedFile(file?.path);
+      throw new ForbiddenException(
+        'Solo el propietario puede adjuntar la declaración jurada.',
+      );
+    }
+    const request = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(itseRequestId, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!request) {
+      await removeUploadedFile(file?.path);
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (request.status !== RequestStatus.BORRADOR) {
+      await removeUploadedFile(file?.path);
+      throw new BadRequestException(
+        'La declaración jurada inicial solo puede adjuntarse mientras la solicitud está en borrador.',
+      );
+    }
+    await validatePdfFile(file);
+
+    return this.prisma.$transaction(async (transaction) => {
+      const document = await transaction.document.create({
+        data: {
+          filename: file.filename,
+          originalName: file.originalname,
+          mimeType: file.mimetype,
+          size: file.size,
+          path: file.path,
+          documentType: DocumentType.DECLARACION_JURADA,
+          itseRequestId,
+        },
+        select: {
+          id: true,
+          documentType: true,
+          originalName: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+        },
+      });
+      await transaction.itseRequestHistory.create({
+        data: {
+          requestId: itseRequestId,
+          actorId: userId,
+          action: HISTORY_ACTION.SWORN_DECLARATION_UPLOADED,
+          description: `Se adjuntó la Declaración Jurada (Anexo 4): ${file.originalname}.`,
+        },
+      });
+      return document;
+    });
   }
 
   async attachDocument(

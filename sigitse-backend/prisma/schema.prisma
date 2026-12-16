@@ -21,6 +21,11 @@ enum InspectionResult {
   CON_OBSERVACIONES
 }
 
+enum DocumentType {
+  DECLARACION_JURADA
+  OTRO
+}
+
 enum Role {
   ADMINISTRADO
   INSPECTOR
@@ -116,15 +121,16 @@ model ItseRequest {
 }
 
 model Document {
-  id            Int         @id @default(autoincrement())
+  id            Int          @id @default(autoincrement())
   filename      String
   originalName  String
   mimeType      String
   size          Int
   path          String
+  documentType  DocumentType @default(OTRO)
   itseRequestId Int
-  itseRequest   ItseRequest @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
-  createdAt     DateTime    @default(now())
+  itseRequest   ItseRequest  @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  createdAt     DateTime     @default(now())
 }
 
 model Payment {

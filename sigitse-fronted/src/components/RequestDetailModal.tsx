@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
+import { ACADEMIC_WATERMARK } from '../academic-notice';
 import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
 import { riskCriterionOptions } from '../risk-declaration-options';
 
@@ -29,11 +30,19 @@ function limaToday() {
   return `${value('year')}-${value('month')}-${value('day')}`;
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
+  RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
+};
+
 function readableAction(action: string) {
-  return action
-    .toLowerCase()
-    .replaceAll('_', ' ')
-    .replace(/^./, (letter) => letter.toUpperCase());
+  return (
+    ACTION_LABELS[action] ??
+    action
+      .toLowerCase()
+      .replaceAll('_', ' ')
+      .replace(/^./, (letter) => letter.toUpperCase())
+  );
 }
 
 export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
@@ -301,7 +310,10 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                       <div>
                         <strong>{item.originalName}</strong>
                         <span>
-                          {formatDate(item.createdAt)} · {(item.size / 1024).toFixed(1)} KB
+                          {item.documentType === 'DECLARACION_JURADA'
+                            ? 'Declaración Jurada (Anexo 4)'
+                            : 'Documento adjunto'}{' '}
+                          · {formatDate(item.createdAt)} · {(item.size / 1024).toFixed(1)} KB
                         </span>
                       </div>
                       <button
@@ -348,6 +360,9 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
           </div>
         ) : null}
         <footer className="request-detail-footer">
+          <span style={{ fontSize: '0.78rem', color: '#64748b', marginRight: 'auto' }}>
+            {ACADEMIC_WATERMARK}
+          </span>
           <button type="button" onClick={onClose}>
             Cerrar
           </button>

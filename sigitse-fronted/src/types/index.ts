@@ -59,6 +59,7 @@ export interface Payment {
 
 export interface ItseDocument {
   id: number;
+  documentType?: 'DECLARACION_JURADA' | 'OTRO';
   originalName: string;
   mimeType: string;
   size: number;
