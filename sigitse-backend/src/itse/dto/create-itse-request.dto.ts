@@ -36,9 +36,9 @@ export class CreateItseRequestDto {
   @IsNotEmpty()
   title: string;
 
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
   @IsString()
-  @IsNotEmpty()
-  description: string;
+  description?: string;
 
   @IsString()
   @IsNotEmpty()

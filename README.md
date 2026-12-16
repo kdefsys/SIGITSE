@@ -44,6 +44,9 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `PATCH` | `/itse/:id/draft` | Administrado | Editar un borrador |
 | `POST` | `/itse/:id/submit` | Administrado | Presentar un borrador |
 | `GET` | `/itse/inspectors` | Funcionario | Consultar inspectores |
+| `GET` | `/itse/formats` | Administrado, funcionario o inspector | Listar formatos oficiales de referencia |
+| `GET` | `/itse/formats/:code/download` | Administrado, funcionario o inspector | Descargar un formato oficial en PDF |
+| `POST` | `/itse/:id/sworn-declaration` | Administrado | Adjuntar Declaración Jurada (Anexo 4) en PDF |
 | `GET` | `/itse/:id/documents/:documentId/download` | Administrado, funcionario o inspector | Descargar un documento |
 | `PATCH` | `/itse/:id/review` | Funcionario | Emitir dictamen |
 | `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |

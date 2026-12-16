@@ -6,10 +6,14 @@ import { InspectionResult } from './dto/record-inspection-result.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApplicantCondition,
+  DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
   Role,
 } from '@prisma/client';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import {
   BadRequestException,
   ForbiddenException,
@@ -281,6 +285,7 @@ describe('ItseService', () => {
         establishmentFloorCount: 3,
         establishmentOperatingFloors: 'Sótano, 1, 2',
         establishmentRiskDeclaration: validRiskDeclaration,
+        documents: [{ id: 1 }],
       })
       .mockResolvedValueOnce({
         id: 21,
@@ -696,6 +701,100 @@ describe('ItseService', () => {
         Role.INSPECTOR,
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects presenting a draft without an attached Annex 4 sworn declaration', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+      establishmentFunctions: [EstablishmentFunction.COMERCIO],
+      title: 'Local',
+      description: 'Inspección',
+      applicantName: 'Maria Example',
+      applicantCondition: ApplicantCondition.PROPIETARIO,
+      applicantAddress: 'Av. Prueba 123, Miraflores',
+      applicantDocumentType: 'DNI',
+      applicantDocumentNumber: '12345678',
+      applicantEmail: 'maria@example.com',
+      applicantPhone: '+51999111222',
+      applicantPhoneCountry: 'PE',
+      establishmentBusinessName: 'Comercio de prueba',
+      establishmentAddress: 'Av. Example 123',
+      establishmentDistrict: 'San Miguel',
+      establishmentActivity: 'Venta de abarrotes',
+      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+      establishmentArea: 85.75,
+      establishmentFloorCount: 3,
+      establishmentOperatingFloors: 'Sótano, 1, 2',
+      establishmentRiskDeclaration: validRiskDeclaration,
+      documents: [],
+    });
+
+    await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(prismaMock.businessHoliday.findMany).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('attaches a validated Annex 4 sworn declaration only to an owner draft', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'sigitse-dj-'));
+    const filePath = join(tempDir, 'dj.pdf');
+    writeFileSync(filePath, '%PDF-1.4\n');
+    const file = {
+      fieldname: 'file',
+      originalname: 'anexo4-firmado.pdf',
+      encoding: '7bit',
+      mimetype: 'application/pdf',
+      size: 9,
+      destination: tempDir,
+      filename: 'dj.pdf',
+      path: filePath,
+      buffer: Buffer.alloc(0),
+      stream: undefined as never,
+    };
+
+    try {
+      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+        id: 21,
+        status: 'BORRADOR',
+      });
+      transactionMock.document.create.mockResolvedValue({
+        id: 99,
+        documentType: DocumentType.DECLARACION_JURADA,
+        originalName: 'anexo4-firmado.pdf',
+        mimeType: 'application/pdf',
+        size: 9,
+        createdAt: new Date(),
+      });
+      transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+      const created = await service.attachSwornDeclaration(
+        21,
+        file,
+        5,
+        Role.ADMINISTRADO,
+      );
+
+      expect(created.documentType).toBe(DocumentType.DECLARACION_JURADA);
+      expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          requestId: 21,
+          actorId: 5,
+          action: 'DECLARACION_JURADA_ADJUNTADA',
+        }),
+      });
+
+      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+        id: 21,
+        status: 'PENDIENTE',
+      });
+      await expect(
+        service.attachSwornDeclaration(21, file, 5, Role.ADMINISTRADO),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 
   it('denies the administrator access to expedientes', async () => {

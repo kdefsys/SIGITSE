@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { isAxiosError } from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import { useAuth } from '../context/auth-context';
+import { ACADEMIC_PRIVACY_NOTICE, ACADEMIC_WATERMARK } from '../academic-notice';
 import api from '../api/axios';
 import type { AuthResponse } from '../types';
 
@@ -140,7 +141,7 @@ export const Login: React.FC = () => {
             </aside>
           </main>
           <footer className="auth-footer">
-            Sistema de Inspecciones Técnicas de Seguridad en Edificaciones
+            Sistema de Inspecciones Técnicas de Seguridad en Edificaciones · {ACADEMIC_WATERMARK}
           </footer>
         </>
       ) : (
@@ -253,6 +254,11 @@ export const Login: React.FC = () => {
                     placeholder="Repite tu contraseña"
                   />
                 </div>
+              )}
+              {mode === 'register' && (
+                <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '0.9rem', lineHeight: 1.4 }}>
+                  {ACADEMIC_PRIVACY_NOTICE}
+                </p>
               )}
               <button className="btn-primary auth-submit" type="submit" disabled={loading}>
                 {loading

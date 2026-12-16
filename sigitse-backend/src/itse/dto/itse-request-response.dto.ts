@@ -1,5 +1,6 @@
 import {
   ApplicantCondition,
+  DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
   Prisma,
@@ -19,6 +20,7 @@ export const itseRequestResponseInclude = {
   documents: {
     select: {
       id: true,
+      documentType: true,
       originalName: true,
       mimeType: true,
       size: true,
@@ -44,6 +46,7 @@ export interface ItseRequestPersonDto {
 
 export interface ItseRequestDocumentDto {
   id: number;
+  documentType: DocumentType;
   originalName: string;
   mimeType: string;
   size: number;

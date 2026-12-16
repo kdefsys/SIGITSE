@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   FileTypeValidator,
@@ -19,8 +20,10 @@ import { Role } from '@prisma/client';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { createReadStream } from 'fs';
+import { randomUUID } from 'crypto';
 import { extname, resolve } from 'path';
 import { ItseService } from './itse.service';
+import { MAX_PDF_SIZE_BYTES } from './pdf-validation';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -48,11 +51,9 @@ export class ItseController {
     FileInterceptor('file', {
       storage: diskStorage({
         destination: './uploads',
-        filename: (req, file, callback) => {
-          const uniqueSuffix =
-            Date.now() + '-' + Math.round(Math.random() * 1e9);
-          const ext = extname(file.originalname);
-          callback(null, `${file.fieldname}-${uniqueSuffix}${ext}`);
+        filename: (_req, file, callback) => {
+          const ext = extname(file.originalname).toLowerCase();
+          callback(null, `${file.fieldname}-${randomUUID()}${ext}`);
         },
       }),
     }),
@@ -71,6 +72,36 @@ export class ItseController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.attachDocument(
+      itseRequestId,
+      file,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/sworn-declaration')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (_req, _file, callback) => {
+          callback(null, `dj-${randomUUID()}.pdf`);
+        },
+      }),
+      limits: { fileSize: MAX_PDF_SIZE_BYTES },
+    }),
+  )
+  async uploadSwornDeclaration(
+    @Param('id', ParseIntPipe) itseRequestId: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Debes seleccionar un archivo PDF.');
+    }
+    return this.itseService.attachSwornDeclaration(
       itseRequestId,
       file,
       req.user.userId,
@@ -135,6 +166,25 @@ export class ItseController {
   @Get('inspectors')
   listInspectors() {
     return this.itseService.listInspectors();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get('formats')
+  listFormats() {
+    return this.itseService.listFormats();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get('formats/:code/download')
+  downloadFormat(@Param('code') code: string) {
+    const format = this.itseService.getFormatForDownload(code);
+    const filename = encodeURIComponent(format.filename);
+    return new StreamableFile(createReadStream(format.filePath), {
+      type: 'application/pdf',
+      disposition: `attachment; filename*=UTF-8''${filename}`,
+    });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

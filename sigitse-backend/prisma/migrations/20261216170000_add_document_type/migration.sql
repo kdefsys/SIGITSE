@@ -1,0 +1,4 @@
+CREATE TYPE "DocumentType" AS ENUM ('DECLARACION_JURADA', 'OTRO');
+
+ALTER TABLE "Document"
+ADD COLUMN "documentType" "DocumentType" NOT NULL DEFAULT 'OTRO';
