@@ -16,9 +16,14 @@ import {
   ApplicantCondition,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
 } from '@prisma/client';
 
 export class SaveItseDraftDto {
+  @IsOptional()
+  @IsEnum(ItseProcedureCode)
+  procedureCode?: ItseProcedureCode | null;
+
   @IsOptional()
   @IsEnum(ItseApplicationCase)
   applicationCase?: ItseApplicationCase | null;

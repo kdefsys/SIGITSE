@@ -19,9 +19,14 @@ import {
   ApplicantCondition,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
 } from '@prisma/client';
 
 export class CreateItseRequestDto {
+  @ValidateIf((_dto, value: unknown) => value !== undefined)
+  @IsEnum(ItseProcedureCode)
+  procedureCode?: ItseProcedureCode;
+
   @IsEnum(ItseApplicationCase)
   applicationCase: ItseApplicationCase;
 

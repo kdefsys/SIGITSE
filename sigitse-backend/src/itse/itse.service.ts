@@ -1,15 +1,24 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
-import { DocumentType, Prisma, RequestStatus, Role } from '@prisma/client';
+import {
+  DocumentType,
+  PaymentStatus,
+  Prisma,
+  RequestStatus,
+  Role,
+} from '@prisma/client';
 import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { AnnulPaymentDto } from './dto/annul-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import {
   RecordInspectionResultDto,
@@ -31,12 +40,14 @@ import {
   resolveReferenceFormat,
 } from './academic-notice';
 import { removeUploadedFile, validatePdfFile } from './pdf-validation';
+import { getProcedureFee } from './payment-catalog';
 
 const HISTORY_ACTION = {
   RECEIVED: 'SOLICITUD_RECIBIDA',
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
   SWORN_DECLARATION_UPLOADED: 'DECLARACION_JURADA_ADJUNTADA',
   PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
+  PAYMENT_ANNULLED: 'PAGO_ANULADO',
   INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
   INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
   STATUS_CHANGED: 'ESTADO_ACTUALIZADO',
@@ -55,6 +66,7 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          procedureCode: dto.procedureCode,
           applicationCase: dto.applicationCase,
           establishmentFunctions: dto.establishmentFunctions,
           title: dto.title ?? '',
@@ -108,12 +120,38 @@ export class ItseService {
   }
 
   async updateDraft(id: number, userId: number, dto: SaveItseDraftDto) {
+    const requestedProcedureCode = dto.procedureCode;
     dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
+    if (requestedProcedureCode !== undefined) {
+      const current = await this.prisma.itseRequest.findFirst({
+        where: { id, userId, status: RequestStatus.BORRADOR },
+        select: {
+          procedureCode: true,
+          payments: {
+            where: { status: PaymentStatus.REGISTRADO },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
+      if (
+        current &&
+        current.payments.length > 0 &&
+        requestedProcedureCode !== current.procedureCode
+      ) {
+        throw new ConflictException(
+          'Anula el pago registrado antes de cambiar el procedimiento del borrador.',
+        );
+      }
+    }
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
+          ...(requestedProcedureCode !== undefined
+            ? { procedureCode: requestedProcedureCode }
+            : {}),
           ...(dto.applicationCase !== undefined
             ? { applicationCase: dto.applicationCase }
             : {}),
@@ -207,6 +245,7 @@ export class ItseService {
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId, status: RequestStatus.BORRADOR },
       select: {
+        procedureCode: true,
         applicationCase: true,
         establishmentFunctions: true,
         title: true,
@@ -236,17 +275,36 @@ export class ItseService {
           select: { id: true },
           take: 1,
         },
+        payments: {
+          where: { status: PaymentStatus.REGISTRADO },
+          select: { id: true, procedureCode: true, amount: true },
+          take: 1,
+        },
       },
     });
     if (!draft) {
       throw new NotFoundException('Borrador no encontrado.');
     }
+    const {
+      documents: draftDocuments,
+      payments: draftPayments,
+      procedureCode: draftProcedureCode,
+      ...draftFields
+    } = draft;
     const fields = normalizeRequestFields({
-      ...draft,
+      ...draftFields,
       ...(await this.getApplicantProfile(userId)),
     });
     validateRequestFields(fields, true);
-    if (!draft.documents?.length) {
+    if (!draftProcedureCode) {
+      throw new BadRequestException({
+        message: 'Selecciona el procedimiento y tasa referencial antes de presentar.',
+        errors: {
+          procedureCode: 'Selecciona el procedimiento aplicable.',
+        },
+      });
+    }
+    if (!draftDocuments?.length) {
       throw new BadRequestException({
         message:
           'Adjunta la Declaración Jurada (Anexo 4) en PDF antes de presentar la solicitud.',
@@ -255,6 +313,24 @@ export class ItseService {
             'Adjunta la Declaración Jurada (Anexo 4) en formato PDF.',
         },
       });
+    }
+    const activePayment = draftPayments?.[0];
+    if (!activePayment) {
+      throw new BadRequestException({
+        message:
+          'Registra el pago simulado por derecho de trámite antes de presentar la solicitud.',
+        errors: {
+          payment: 'Registra el pago simulado vigente antes de presentar.',
+        },
+      });
+    }
+    if (
+      activePayment.procedureCode &&
+      activePayment.procedureCode !== draftProcedureCode
+    ) {
+      throw new ConflictException(
+        'El pago registrado no corresponde al procedimiento seleccionado. Anula el pago y registra uno nuevo.',
+      );
     }
 
     const startedAt = new Date();
@@ -298,6 +374,7 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          procedureCode: dto.procedureCode,
           applicationCase: dto.applicationCase,
           establishmentFunctions: dto.establishmentFunctions,
           title: dto.title,
@@ -568,37 +645,225 @@ export class ItseService {
     dto: CreatePaymentDto,
     userId: number,
     role: Role,
+    idempotencyKey?: string,
   ) {
     if (role !== Role.ADMINISTRADO) {
       throw new ForbiddenException('No tienes permiso para registrar pagos.');
     }
-    await this.ensureRequestAccess(itseRequestId, userId, role);
     const request = await this.prisma.itseRequest.findFirst({
-      where: { id: itseRequestId, status: { not: RequestStatus.BORRADOR } },
-      select: { id: true },
+      where: this.accessWhere(itseRequestId, userId, role),
+      select: { id: true, status: true, procedureCode: true },
     });
     if (!request) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
 
-    return this.prisma.$transaction(async (transaction) => {
-      const payment = await transaction.payment.create({
-        data: {
-          receiptNumber: dto.receiptNumber,
-          amount: dto.amount,
-          itseRequestId,
-        },
+    const receiptNumber = dto.receiptNumber.trim();
+    if (!receiptNumber) {
+      throw new BadRequestException(
+        'Ingresa el número de comprobante u operación.',
+      );
+    }
+
+    const paymentDate = dto.paymentDate
+      ? new Date(dto.paymentDate)
+      : new Date();
+    if (Number.isNaN(paymentDate.getTime())) {
+      throw new BadRequestException('Ingresa una fecha de pago válida.');
+    }
+
+    const normalizedKey = idempotencyKey?.trim() || null;
+    if (normalizedKey) {
+      const existingByKey = await this.prisma.payment.findFirst({
+        where: { itseRequestId, idempotencyKey: normalizedKey },
       });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: itseRequestId,
-          actorId: userId,
-          action: HISTORY_ACTION.PAYMENT_REGISTERED,
-          description: `Pago registrado con comprobante ${dto.receiptNumber}.`,
-        },
-      });
-      return payment;
+      if (existingByKey) {
+        const sameProcedure =
+          !dto.procedureCode ||
+          existingByKey.procedureCode === dto.procedureCode;
+        const sameDate =
+          !dto.paymentDate ||
+          existingByKey.paymentDate.toISOString().slice(0, 10) ===
+            paymentDate.toISOString().slice(0, 10);
+        if (
+          existingByKey.receiptNumber === receiptNumber &&
+          sameProcedure &&
+          sameDate
+        ) {
+          return existingByKey;
+        }
+        throw new UnprocessableEntityException(
+          'La clave de idempotencia ya fue usada con datos distintos.',
+        );
+      }
+    }
+
+    if (request.status !== RequestStatus.BORRADOR) {
+      throw new ConflictException(
+        'Solo se puede registrar el pago mientras la solicitud está en borrador.',
+      );
+    }
+
+    const procedureCode = dto.procedureCode ?? request.procedureCode;
+    if (!procedureCode) {
+      throw new BadRequestException(
+        'Selecciona el procedimiento (riesgo bajo o medio) antes de registrar el pago.',
+      );
+    }
+    if (
+      request.procedureCode &&
+      dto.procedureCode &&
+      request.procedureCode !== dto.procedureCode
+    ) {
+      throw new ConflictException(
+        'El procedimiento del pago no coincide con el seleccionado en el borrador.',
+      );
+    }
+
+    const activePayment = await this.prisma.payment.findFirst({
+      where: { itseRequestId, status: PaymentStatus.REGISTRADO },
+      select: { id: true },
     });
+    if (activePayment) {
+      throw new ConflictException(
+        'La solicitud ya tiene un pago registrado vigente. Anúlalo antes de registrar otro.',
+      );
+    }
+
+    const fee = getProcedureFee(procedureCode);
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        if (!request.procedureCode) {
+          await transaction.itseRequest.update({
+            where: { id: itseRequestId },
+            data: { procedureCode },
+          });
+        }
+        const payment = await transaction.payment.create({
+          data: {
+            receiptNumber,
+            amount: fee.amount,
+            procedureCode,
+            status: PaymentStatus.REGISTRADO,
+            paymentDate,
+            idempotencyKey: normalizedKey,
+            itseRequestId,
+          },
+        });
+        await transaction.itseRequestHistory.create({
+          data: {
+            requestId: itseRequestId,
+            actorId: userId,
+            action: HISTORY_ACTION.PAYMENT_REGISTERED,
+            description: `Pago simulado registrado (${fee.displayCode}, S/ ${fee.amount.toFixed(2)}, comprobante ${receiptNumber}).`,
+          },
+        });
+        return payment;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'El número de comprobante ya está registrado o la solicitud ya tiene un pago vigente.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  async annulPayment(
+    itseRequestId: number,
+    paymentId: number,
+    dto: AnnulPaymentDto,
+    userId: number,
+    role: Role,
+    idempotencyKey?: string,
+  ) {
+    if (role !== Role.ADMINISTRADO) {
+      throw new ForbiddenException(
+        'Solo el administrado propietario puede anular el pago.',
+      );
+    }
+    const normalizedKey = idempotencyKey?.trim();
+    if (!normalizedKey) {
+      throw new BadRequestException(
+        'Debes enviar el encabezado Idempotency-Key para anular el pago.',
+      );
+    }
+    const reason = dto.reason.trim();
+    if (!reason) {
+      throw new BadRequestException(
+        'Debes indicar el motivo de la anulación.',
+      );
+    }
+
+    const request = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(itseRequestId, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!request) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+
+    const payment = await this.prisma.payment.findFirst({
+      where: { id: paymentId, itseRequestId },
+    });
+    if (!payment) {
+      throw new NotFoundException('Pago no encontrado.');
+    }
+
+    if (payment.annulmentIdempotencyKey === normalizedKey) {
+      if (payment.annulmentReason === reason) {
+        return payment;
+      }
+      throw new UnprocessableEntityException(
+        'La clave de idempotencia ya fue usada con otro motivo de anulación.',
+      );
+    }
+
+    if (request.status !== RequestStatus.BORRADOR) {
+      throw new ConflictException(
+        'No se puede anular el pago después de presentar la solicitud.',
+      );
+    }
+    if (payment.status === PaymentStatus.ANULADO) {
+      throw new ConflictException('El pago ya fue anulado.');
+    }
+
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const updated = await transaction.payment.update({
+          where: { id: paymentId },
+          data: {
+            status: PaymentStatus.ANULADO,
+            annulledAt: new Date(),
+            annulmentReason: reason,
+            annulmentIdempotencyKey: normalizedKey,
+          },
+        });
+        await transaction.itseRequestHistory.create({
+          data: {
+            requestId: itseRequestId,
+            actorId: userId,
+            action: HISTORY_ACTION.PAYMENT_ANNULLED,
+            description: `Pago simulado anulado (comprobante ${payment.receiptNumber}). Motivo: ${reason}`,
+          },
+        });
+        return updated;
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          'La anulación ya fue registrada con esa clave.',
+        );
+      }
+      throw error;
+    }
   }
 
   async recordInspectionResult(

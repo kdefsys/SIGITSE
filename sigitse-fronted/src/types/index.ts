@@ -50,11 +50,18 @@ export interface AuthResponse {
   user: User;
 }
 
+export type ItseProcedureCode = 'SIG_ITSE_B' | 'SIG_ITSE_M';
+
 export interface Payment {
   id: number;
   receiptNumber: string;
   amount: number;
+  procedureCode?: ItseProcedureCode | null;
+  status?: 'REGISTRADO' | 'ANULADO';
   paymentDate: string;
+  annulledAt?: string | null;
+  annulmentReason?: string | null;
+  createdAt?: string;
 }
 
 export interface ItseDocument {
@@ -77,6 +84,7 @@ export interface ItseHistoryEntry {
 }
 
 export interface ItseRequest {
+  procedureCode?: ItseProcedureCode | null;
   applicationCase: (typeof applicationCaseOptions)[number]['value'] | null;
   establishmentFunctions: (typeof establishmentFunctionOptions)[number]['value'][];
   id: number;
@@ -116,7 +124,8 @@ export interface ItseRequest {
   inspectionRespondedAt?: string | null;
   description?: string;
   inspectorId?: number;
-  payment?: Payment;
+  payment?: Payment | null;
+  payments?: Payment[];
   documents?: ItseDocument[];
   history?: ItseHistoryEntry[];
   user?: Pick<User, 'id' | 'name' | 'email'>;

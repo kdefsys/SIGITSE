@@ -4,6 +4,7 @@ import {
   Controller,
   FileTypeValidator,
   Get,
+  Headers,
   MaxFileSizeValidator,
   ParseFilePipe,
   ParseIntPipe,
@@ -30,6 +31,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { AnnulPaymentDto } from './dto/annul-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
@@ -259,6 +261,7 @@ export class ItseController {
   registerPayment(
     @Param('id', ParseIntPipe) itseRequestId: number,
     @Body() dto: CreatePaymentDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.registerPayment(
@@ -266,6 +269,27 @@ export class ItseController {
       dto,
       req.user.userId,
       req.user.role,
+      idempotencyKey,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/payment/:paymentId/annul')
+  annulPayment(
+    @Param('id', ParseIntPipe) itseRequestId: number,
+    @Param('paymentId', ParseIntPipe) paymentId: number,
+    @Body() dto: AnnulPaymentDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.annulPayment(
+      itseRequestId,
+      paymentId,
+      dto,
+      req.user.userId,
+      req.user.role,
+      idempotencyKey,
     );
   }
 

@@ -51,7 +51,8 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `PATCH` | `/itse/:id/review` | Funcionario | Emitir dictamen |
 | `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |
 | `PATCH` | `/itse/:id/inspection-result` | Inspector asignado | Registrar resultado |
-| `POST` | `/itse/:id/payment` | Administrado | Registrar un pago |
+| `POST` | `/itse/:id/payment` | Administrado | Registrar un pago simulado en borrador |
+| `POST` | `/itse/:id/payment/:paymentId/annul` | Administrado | Anular un pago simulado en borrador |
 | `GET` | `/admin/dashboard` | Administrador | Consultar el panel de administración |
 | `GET` | `/admin/users` | Administrador | Listar usuarios |
 | `PATCH` | `/admin/users/:id/role` | Administrador | Cambiar el rol de un usuario |

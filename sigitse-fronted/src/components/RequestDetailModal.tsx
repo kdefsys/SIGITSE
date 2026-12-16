@@ -3,7 +3,13 @@ import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
-import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
+import {
+  applicationCaseOptions,
+  establishmentFunctionOptions,
+  itseProcedureLabel,
+  procedureCodeOptions,
+  SIMULATED_PAYMENT_NOTICE,
+} from '../itse-options';
 import { riskCriterionOptions } from '../risk-declaration-options';
 
 interface Props {
@@ -32,6 +38,7 @@ function limaToday() {
 
 const ACTION_LABELS: Record<string, string> = {
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
+  PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
 };
 
@@ -155,6 +162,12 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{itseProcedureLabel}</dd>
                 </div>
                 <div>
+                  <dt>Procedimiento y tasa</dt>
+                  <dd>
+                    {procedureCodeOptions.find((option) => option.value === request.procedureCode)?.label ?? 'Sin seleccionar'}
+                  </dd>
+                </div>
+                <div>
                   <dt>Supuesto de aplicación</dt>
                   <dd>{applicationCaseOptions.find((option) => option.value === request.applicationCase)?.label ?? 'No registrado'}</dd>
                 </div>
@@ -175,7 +188,7 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{request.dueAt ? formatDate(request.dueAt) : 'Se calcula al presentar'}</dd>
                 </div>
                 <div>
-                  <dt>Solicitante</dt>
+                  <dt>Cuenta propietaria</dt>
                   <dd>{request.user?.name ?? 'No disponible'}</dd>
                 </div>
                 <div>
@@ -289,6 +302,40 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                 <p>{request.establishmentRiskDeclaration.declarationAccepted ? `Declaración confirmada por ${request.applicantName ?? 'el solicitante'} (${request.applicantDocumentType ?? ''} ${request.applicantDocumentNumber ?? ''}) el ${request.startedAt ? formatDate(request.startedAt) : 'fecha no registrada'}.` : 'Declaración pendiente de confirmación.'}</p>
               </section>
             )}
+
+            <section className="request-detail-section">
+              <h3>Pago por derecho de trámite (simulado)</h3>
+              <p className="request-detail-message">{SIMULATED_PAYMENT_NOTICE}</p>
+              {request.payment ? (
+                <dl className="request-detail-grid">
+                  <div><dt>Comprobante</dt><dd>{request.payment.receiptNumber}</dd></div>
+                  <div><dt>Tasa aplicada</dt><dd>S/ {request.payment.amount.toFixed(2)}</dd></div>
+                  <div><dt>Fecha de pago</dt><dd>{formatDate(request.payment.paymentDate)}</dd></div>
+                  <div><dt>Estado</dt><dd>Registrado</dd></div>
+                </dl>
+              ) : (
+                <p className="request-detail-message">No hay pago vigente registrado.</p>
+              )}
+              {request.payments?.filter((item) => item.status === 'ANULADO').length ? (
+                <div style={{ marginTop: '0.75rem' }}>
+                  <h4>Pagos anulados</h4>
+                  <ul className="request-document-list">
+                    {request.payments
+                      .filter((item) => item.status === 'ANULADO')
+                      .map((item) => (
+                        <li key={item.id}>
+                          <div>
+                            <strong>{item.receiptNumber} · S/ {item.amount.toFixed(2)}</strong>
+                            <span>
+                              Anulado {item.annulledAt ? formatDate(item.annulledAt) : ''} · Motivo: {item.annulmentReason}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
 
             {request.inspectionRespondedAt && (
               <section className="request-detail-section">

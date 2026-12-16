@@ -3,19 +3,27 @@ import {
   DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
+  PaymentStatus,
   Prisma,
 } from '@prisma/client';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
   inspector: { select: { id: true, name: true, email: true } },
-  payment: {
+  payments: {
     select: {
       id: true,
       receiptNumber: true,
       amount: true,
+      procedureCode: true,
+      status: true,
       paymentDate: true,
+      annulledAt: true,
+      annulmentReason: true,
+      createdAt: true,
     },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
   documents: {
     select: {
@@ -57,7 +65,12 @@ export interface ItseRequestPaymentDto {
   id: number;
   receiptNumber: string;
   amount: number;
+  procedureCode: ItseProcedureCode | null;
+  status: PaymentStatus;
   paymentDate: Date;
+  annulledAt: Date | null;
+  annulmentReason: string | null;
+  createdAt: Date;
 }
 
 export interface ItseRequestHistoryDto {
@@ -71,6 +84,7 @@ export interface ItseRequestHistoryDto {
 }
 
 export interface ItseRequestResponseDto {
+  procedureCode: ItseProcedureCode | null;
   applicationCase: ItseApplicationCase | null;
   establishmentFunctions: EstablishmentFunction[];
   id: number;
@@ -108,6 +122,7 @@ export interface ItseRequestResponseDto {
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
   payment: ItseRequestPaymentDto | null;
+  payments: ItseRequestPaymentDto[];
   documents: ItseRequestDocumentDto[];
   history: ItseRequestHistoryDto[];
 }
@@ -115,7 +130,12 @@ export interface ItseRequestResponseDto {
 export function toItseRequestResponseDto(
   request: ItseRequestResponseRecord,
 ): ItseRequestResponseDto {
+  const activePayment =
+    request.payments.find(
+      (item) => item.status === PaymentStatus.REGISTRADO,
+    ) ?? null;
   return {
+    procedureCode: request.procedureCode,
     applicationCase: request.applicationCase,
     establishmentFunctions: request.establishmentFunctions,
     id: request.id,
@@ -152,7 +172,8 @@ export function toItseRequestResponseDto(
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,
-    payment: request.payment,
+    payment: activePayment,
+    payments: request.payments,
     documents: request.documents,
     history: request.history,
   };

@@ -7,7 +7,6 @@ import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
-import { PaymentModal } from '../components/PaymentModal';
 import { ReviewModal } from '../components/ReviewModal';
 import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
@@ -52,7 +51,6 @@ export const Dashboard: React.FC = () => {
   // Estados para abrir modales
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
-  const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
@@ -449,6 +447,7 @@ export const Dashboard: React.FC = () => {
                   <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
                     <th style={{ padding: '0.75rem' }}>Expediente</th>
                     <th style={{ padding: '0.75rem' }}>Última edición</th>
+                    <th style={{ padding: '0.75rem' }}>Pago</th>
                     <th style={{ padding: '0.75rem' }}>Documentos</th>
                     <th style={{ padding: '0.75rem' }}>Acciones</th>
                   </tr>
@@ -461,6 +460,9 @@ export const Dashboard: React.FC = () => {
                       </td>
                       <td style={{ padding: '0.75rem' }}>
                         {new Date(draft.updatedAt).toLocaleDateString('es-PE')}
+                      </td>
+                      <td style={{ padding: '0.75rem' }}>
+                        {draft.payment ? `Registrado (S/ ${draft.payment.amount.toFixed(2)})` : 'Pendiente'}
                       </td>
                       <td style={{ padding: '0.75rem' }}>{draft.documents?.length ?? 0}</td>
                       <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem' }}>
@@ -475,7 +477,7 @@ export const Dashboard: React.FC = () => {
                           onClick={() => {
                             if (!profileComplete) {
                               setActiveView('profile');
-                              setProfileError('Completa tu perfil antes de editar la solicitud.');
+                              setProfileError('Completa tus datos en Mi cuenta antes de editar la solicitud.');
                             } else {
                               setSelectedDraft(draft);
                               setIsCreateOpen(true);
@@ -504,8 +506,8 @@ export const Dashboard: React.FC = () => {
                     Registra una nueva solicitud y adjunta tus requisitos.
                   </p>
                 </div>
-                <button className="btn-primary" onClick={() => setIsCreateOpen(true)}>
-                  + Nueva Solicitud
+                <button className="btn-primary" onClick={openNewDraft}>
+                  + Nuevo borrador
                 </button>
               </div>
             )}
@@ -572,22 +574,6 @@ export const Dashboard: React.FC = () => {
                           >
                             Ver detalle
                           </button>
-                          {/* Acciones por rol */}
-                          {user?.role === Role.ADMINISTRADO && (
-                            <button
-                              onClick={() => setSelectedPaymentId(req.id)}
-                              style={{
-                                background: '#10b981',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Registrar Pago
-                            </button>
-                          )}
 
                           {user?.role === Role.FUNCIONARIO && (
                             <button
@@ -654,12 +640,6 @@ export const Dashboard: React.FC = () => {
           onSuccess={refreshAdministradoData}
         />
       )}
-      <PaymentModal
-        requestId={selectedPaymentId}
-        isOpen={!!selectedPaymentId}
-        onClose={() => setSelectedPaymentId(null)}
-        onSuccess={fetchRequests}
-      />
       {(() => {
         const selectedReviewCanApprove = Boolean(
           requests.find((request) => request.id === selectedReviewId)?.inspectionRespondedAt,
