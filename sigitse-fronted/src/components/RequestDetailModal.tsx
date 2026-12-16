@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import type { ItseRequest } from '../types';
+import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
+import { riskCriterionOptions } from '../risk-declaration-options';
 
 interface Props {
   requestId: number | null;
@@ -140,6 +142,18 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
               <h3>Estado y plazo</h3>
               <dl className="request-detail-grid">
                 <div>
+                  <dt>Tipo de ITSE</dt>
+                  <dd>{itseProcedureLabel}</dd>
+                </div>
+                <div>
+                  <dt>Supuesto de aplicación</dt>
+                  <dd>{applicationCaseOptions.find((option) => option.value === request.applicationCase)?.label ?? 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Función del establecimiento</dt>
+                  <dd>{request.establishmentFunctions?.map((value) => establishmentFunctionOptions.find((option) => option.value === value)?.label ?? value).join(', ') || 'No registrada'}</dd>
+                </div>
+                <div>
                   <dt>Estado actual</dt>
                   <dd>{request.status}</dd>
                 </div>
@@ -162,6 +176,18 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                 <div>
                   <dt>Solicitante</dt>
                   <dd>{request.applicantName ?? 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Condición del solicitante</dt>
+                  <dd>{request.applicantCondition ? {
+                    PROPIETARIO: 'Propietario',
+                    REPRESENTANTE_LEGAL: 'Representante legal',
+                    CONDUCTOR_ADMINISTRADOR: 'Conductor / administrador',
+                  }[request.applicantCondition] : 'No registrada'}</dd>
+                </div>
+                <div>
+                  <dt>Domicilio del solicitante</dt>
+                  <dd>{request.applicantAddress || 'No registrado'}</dd>
                 </div>
                 <div>
                   <dt>Documento</dt>
@@ -188,8 +214,36 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <dd>{request.establishmentRuc || 'No registrado'}</dd>
                 </div>
                 <div>
+                  <dt>Giro o actividades</dt>
+                  <dd>{request.establishmentActivity || 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Horario de atención</dt>
+                  <dd>{request.establishmentOpeningHours || 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Área ocupada total</dt>
+                  <dd>{request.establishmentArea == null ? 'No registrada' : `${request.establishmentArea} m²`}</dd>
+                </div>
+                <div>
+                  <dt>Número de pisos de la edificación</dt>
+                  <dd>{request.establishmentFloorCount ?? 'No registrado'}</dd>
+                </div>
+                <div>
+                  <dt>Pisos o niveles donde funciona</dt>
+                  <dd>{request.establishmentOperatingFloors || 'No registrado'}</dd>
+                </div>
+                <div>
                   <dt>Dirección del establecimiento</dt>
                   <dd>{request.establishmentAddress ?? 'No registrada'}</dd>
+                </div>
+                <div>
+                  <dt>Referencia de dirección</dt>
+                  <dd>{request.establishmentReference || 'No registrada'}</dd>
+                </div>
+                <div>
+                  <dt>Localidad</dt>
+                  <dd>{request.establishmentLocality || 'No registrada'}</dd>
                 </div>
                 <div>
                   <dt>Distrito</dt>
@@ -203,6 +257,40 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                 )}
               </dl>
             </section>
+
+            {request.establishmentRiskDeclaration && (
+              <section className="request-detail-section">
+                <h3>Declaración de características (Anexo 2)</h3>
+                <p>Declaración del administrado para la determinación municipal del nivel de riesgo.</p>
+                {riskCriterionOptions.map(({ function: functionValue, label, criteria }) => (
+                  <div key={functionValue}>
+                    <h4>{label}</h4>
+                    <dl className="request-detail-grid">
+                      {criteria.filter(([code]) => request.establishmentRiskDeclaration?.criteria[code]).map(([code, text]) => (
+                        <div key={code}><dt>{code}. {text}</dt><dd>{request.establishmentRiskDeclaration?.criteria[code] === 'APLICA' ? 'Aplica' : 'No corresponde'}</dd></div>
+                      ))}
+                    </dl>
+                  </div>
+                ))}
+                <h4>Factores adicionales</h4>
+                <dl className="request-detail-grid">
+                  <div><dt>Tanque de GLP o combustible sobre los umbrales</dt><dd>{request.establishmentRiskDeclaration.additionalFactors.glpOrFuel == null ? 'Sin respuesta' : request.establishmentRiskDeclaration.additionalFactors.glpOrFuel ? 'Sí' : 'No'}</dd></div>
+                  <div><dt>Uso de caldero</dt><dd>{request.establishmentRiskDeclaration.additionalFactors.boiler == null ? 'Sin respuesta' : request.establishmentRiskDeclaration.additionalFactors.boiler ? 'Sí' : 'No'}</dd></div>
+                </dl>
+                <p>{request.establishmentRiskDeclaration.declarationAccepted ? `Declaración confirmada por ${request.applicantName ?? 'el solicitante'} (${request.applicantDocumentType ?? ''} ${request.applicantDocumentNumber ?? ''}) el ${request.startedAt ? formatDate(request.startedAt) : 'fecha no registrada'}.` : 'Declaración pendiente de confirmación.'}</p>
+              </section>
+            )}
+
+            {request.inspectionRespondedAt && (
+              <section className="request-detail-section">
+                <h3>Resultado de inspección</h3>
+                <dl className="request-detail-grid">
+                  <div><dt>Resultado</dt><dd>{request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}</dd></div>
+                  <div><dt>Registrado</dt><dd>{formatDate(request.inspectionRespondedAt)}</dd></div>
+                  <div className="request-detail-description"><dt>Comentario técnico</dt><dd>{request.inspectionObservation}</dd></div>
+                </dl>
+              </section>
+            )}
 
             <section className="request-detail-section">
               <h3>Documentos ({request.documents?.length ?? 0})</h3>

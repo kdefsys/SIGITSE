@@ -1,3 +1,5 @@
+import type { applicationCaseOptions, establishmentFunctionOptions } from '../itse-options';
+
 export const Role = {
   ADMINISTRADO: 'ADMINISTRADO',
   INSPECTOR: 'INSPECTOR',
@@ -23,6 +25,17 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+}
+
+export interface ApplicantProfile {
+  id: number;
+  name: string;
+  email: string;
+  documentType: 'DNI' | 'CE' | null;
+  documentNumber: string | null;
+  address: string | null;
+  phone: string | null;
+  phoneCountry: string | null;
 }
 
 export interface AdminUser extends User {
@@ -63,6 +76,8 @@ export interface ItseHistoryEntry {
 }
 
 export interface ItseRequest {
+  applicationCase: (typeof applicationCaseOptions)[number]['value'] | null;
+  establishmentFunctions: (typeof establishmentFunctionOptions)[number]['value'][];
   id: number;
   title: string;
   status: RequestStatus;
@@ -71,6 +86,8 @@ export interface ItseRequest {
   startedAt: string | null;
   dueAt: string | null;
   applicantName: string | null;
+  applicantCondition: 'PROPIETARIO' | 'REPRESENTANTE_LEGAL' | 'CONDUCTOR_ADMINISTRADOR' | null;
+  applicantAddress: string | null;
   applicantDocumentType: string | null;
   applicantDocumentNumber: string | null;
   applicantEmail: string | null;
@@ -79,7 +96,23 @@ export interface ItseRequest {
   establishmentBusinessName: string | null;
   establishmentRuc: string | null;
   establishmentAddress: string | null;
+  establishmentReference: string | null;
+  establishmentLocality: string | null;
   establishmentDistrict: string | null;
+  establishmentActivity: string | null;
+  establishmentOpeningHours: string | null;
+  establishmentArea: number | null;
+  establishmentFloorCount: number | null;
+  establishmentOperatingFloors: string | null;
+  establishmentRiskDeclaration?: {
+    version: 'ANITSE_20250528_200';
+    criteria: Record<string, 'APLICA' | 'NO_CORRESPONDE'>;
+    additionalFactors: { glpOrFuel: boolean | null; boiler: boolean | null };
+    declarationAccepted: boolean;
+  } | null;
+  inspectionResult?: 'CONFORME' | 'CON_OBSERVACIONES' | null;
+  inspectionObservation?: string | null;
+  inspectionRespondedAt?: string | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment;

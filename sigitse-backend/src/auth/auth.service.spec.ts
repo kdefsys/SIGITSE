@@ -1,4 +1,5 @@
 import { jest } from '@jest/globals';
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { JwtService } from '@nestjs/jwt';
@@ -16,6 +17,16 @@ describe('AuthService', () => {
     role: Role.INSPECTOR,
     createdAt: new Date(),
     updatedAt: new Date(),
+  };
+  const registerPayload = {
+    name: user.name,
+    email: user.email,
+    password: 'password123',
+    documentType: 'DNI' as const,
+    documentNumber: '12345678',
+    address: 'Av. Prueba 123, San Miguel',
+    phoneCountry: 'PE',
+    phone: '+51999111222',
   };
   const findUnique = jest.fn<() => Promise<typeof user | null>>();
   const create = jest.fn<() => Promise<typeof user>>();
@@ -56,11 +67,7 @@ describe('AuthService', () => {
     findUnique.mockResolvedValue(null);
     create.mockResolvedValue(user);
 
-    const result = await service.register({
-      name: user.name,
-      email: user.email,
-      password: 'password123',
-    });
+    const result = await service.register(registerPayload);
 
     expect(signAsync).toHaveBeenCalledWith({
       sub: user.id,
@@ -69,6 +76,28 @@ describe('AuthService', () => {
     });
     expect(result.token).toEqual({ access_token: 'signed-token' });
     expect(result.user.role).toBe(Role.INSPECTOR);
+  });
+
+  it('rejects registration with an invalid DNI format', async () => {
+    await expect(
+      service.register({
+        ...registerPayload,
+        documentType: 'DNI',
+        documentNumber: '12345',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects registration with an invalid CE format', async () => {
+    await expect(
+      service.register({
+        ...registerPayload,
+        documentType: 'CE',
+        documentNumber: 'AB-123!',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('includes the persisted user role in the login token', async () => {

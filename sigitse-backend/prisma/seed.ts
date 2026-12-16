@@ -125,18 +125,54 @@ async function main() {
     ['localhost', '127.0.0.1', '[::1]'].includes(database.hostname)
   ) {
     const password = await bcrypt.hash('123456', 10);
-    for (const role of [
-      Role.ADMIN,
-      Role.FUNCIONARIO,
-      Role.INSPECTOR,
-      Role.ADMINISTRADO,
-    ]) {
-      const name = role.toLowerCase();
-      const email = `${name}@example.com`;
+    const testUsers = [
+      {
+        role: Role.ADMIN,
+        name: 'Administrador de prueba',
+        email: 'admin@example.com',
+        documentType: 'DNI',
+        documentNumber: '10000001',
+        address: 'Av. La Marina 100, San Miguel',
+        phoneCountry: 'PE',
+        phone: '+51900000001',
+      },
+      {
+        role: Role.FUNCIONARIO,
+        name: 'Funcionario de prueba',
+        email: 'funcionario@example.com',
+        documentType: 'DNI',
+        documentNumber: '10000002',
+        address: 'Av. La Marina 101, San Miguel',
+        phoneCountry: 'PE',
+        phone: '+51900000002',
+      },
+      {
+        role: Role.INSPECTOR,
+        name: 'Inspector de prueba',
+        email: 'inspector@example.com',
+        documentType: 'DNI',
+        documentNumber: '10000003',
+        address: 'Av. La Marina 102, San Miguel',
+        phoneCountry: 'PE',
+        phone: '+51900000003',
+      },
+      {
+        role: Role.ADMINISTRADO,
+        name: 'Administrado de prueba',
+        email: 'administrado@example.com',
+        documentType: 'DNI',
+        documentNumber: '10000004',
+        address: 'Av. La Marina 103, San Miguel',
+        phoneCountry: 'PE',
+        phone: '+51900000004',
+      },
+    ];
+
+    for (const user of testUsers) {
       await prisma.user.upsert({
-        where: { email },
-        update: {},
-        create: { name, email, password, role },
+        where: { email: user.email },
+        update: { ...user, password },
+        create: { ...user, password },
       });
     }
     console.log('Cuentas de prueba disponibles.');

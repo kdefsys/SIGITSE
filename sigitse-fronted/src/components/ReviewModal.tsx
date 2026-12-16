@@ -5,13 +5,14 @@ import { RequestStatus } from '../types';
 
 interface Props {
   requestId: number | null;
+  canApprove: boolean;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }
 
-export const ReviewModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuccess }) => {
-  const [action, setAction] = useState<string>(RequestStatus.APROBADO);
+export const ReviewModal: React.FC<Props> = ({ requestId, canApprove, isOpen, onClose, onSuccess }) => {
+  const [action, setAction] = useState<string>(canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO);
   const [observation, setObservation] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -52,7 +53,7 @@ export const ReviewModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuc
               onChange={(e) => setAction(e.target.value)}
               style={inputStyle}
             >
-              <option value={RequestStatus.APROBADO}>APROBAR</option>
+              {canApprove && <option value={RequestStatus.APROBADO}>APROBAR</option>}
               <option value={RequestStatus.OBSERVADO}>OBSERVAR</option>
               <option value={RequestStatus.RECHAZADO}>RECHAZAR</option>
             </select>

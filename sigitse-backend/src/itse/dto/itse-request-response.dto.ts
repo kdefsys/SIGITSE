@@ -1,4 +1,9 @@
-import { Prisma } from '@prisma/client';
+import {
+  ApplicantCondition,
+  EstablishmentFunction,
+  ItseApplicationCase,
+  Prisma,
+} from '@prisma/client';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -63,6 +68,8 @@ export interface ItseRequestHistoryDto {
 }
 
 export interface ItseRequestResponseDto {
+  applicationCase: ItseApplicationCase | null;
+  establishmentFunctions: EstablishmentFunction[];
   id: number;
   title: string;
   description: string;
@@ -72,6 +79,8 @@ export interface ItseRequestResponseDto {
   startedAt: Date | null;
   dueAt: Date | null;
   applicantName: string | null;
+  applicantCondition: ApplicantCondition | null;
+  applicantAddress: string | null;
   applicantDocumentType: string | null;
   applicantDocumentNumber: string | null;
   applicantEmail: string | null;
@@ -80,7 +89,18 @@ export interface ItseRequestResponseDto {
   establishmentBusinessName: string | null;
   establishmentRuc: string | null;
   establishmentAddress: string | null;
+  establishmentReference: string | null;
+  establishmentLocality: string | null;
   establishmentDistrict: string | null;
+  establishmentActivity: string | null;
+  establishmentOpeningHours: string | null;
+  establishmentArea: number | null;
+  establishmentFloorCount: number | null;
+  establishmentOperatingFloors: string | null;
+  establishmentRiskDeclaration: Prisma.JsonValue | null;
+  inspectionResult: ItseRequestResponseRecord['inspectionResult'];
+  inspectionObservation: string | null;
+  inspectionRespondedAt: Date | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -93,6 +113,8 @@ export function toItseRequestResponseDto(
   request: ItseRequestResponseRecord,
 ): ItseRequestResponseDto {
   return {
+    applicationCase: request.applicationCase,
+    establishmentFunctions: request.establishmentFunctions,
     id: request.id,
     title: request.title,
     description: request.description,
@@ -102,6 +124,8 @@ export function toItseRequestResponseDto(
     startedAt: request.startedAt,
     dueAt: request.dueAt,
     applicantName: request.applicantName,
+    applicantCondition: request.applicantCondition,
+    applicantAddress: request.applicantAddress,
     applicantDocumentType: request.applicantDocumentType,
     applicantDocumentNumber: request.applicantDocumentNumber,
     applicantEmail: request.applicantEmail,
@@ -110,7 +134,18 @@ export function toItseRequestResponseDto(
     establishmentBusinessName: request.establishmentBusinessName,
     establishmentRuc: request.establishmentRuc,
     establishmentAddress: request.establishmentAddress,
+    establishmentReference: request.establishmentReference,
+    establishmentLocality: request.establishmentLocality,
     establishmentDistrict: request.establishmentDistrict,
+    establishmentActivity: request.establishmentActivity,
+    establishmentOpeningHours: request.establishmentOpeningHours,
+    establishmentArea: request.establishmentArea,
+    establishmentFloorCount: request.establishmentFloorCount,
+    establishmentOperatingFloors: request.establishmentOperatingFloors,
+    establishmentRiskDeclaration: request.establishmentRiskDeclaration,
+    inspectionResult: request.inspectionResult,
+    inspectionObservation: request.inspectionObservation,
+    inspectionRespondedAt: request.inspectionRespondedAt,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

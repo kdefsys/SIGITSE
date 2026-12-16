@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { UpdateMyProfileDto } from './dto/update-my-profile.dto';
 
 const userListSelect = {
   id: true,
@@ -13,6 +14,17 @@ const userListSelect = {
   email: true,
   role: true,
   createdAt: true,
+} satisfies Prisma.UserSelect;
+
+const profileSelect = {
+  id: true,
+  name: true,
+  email: true,
+  documentType: true,
+  documentNumber: true,
+  address: true,
+  phone: true,
+  phoneCountry: true,
 } satisfies Prisma.UserSelect;
 
 @Injectable()
@@ -24,6 +36,46 @@ export class UsersService {
       select: userListSelect,
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async getMyProfile(userId: number) {
+    const profile = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: profileSelect,
+    });
+    if (!profile) throw new NotFoundException('No se encontró la cuenta.');
+    return profile;
+  }
+
+  async updateMyProfile(userId: number, dto: UpdateMyProfileDto) {
+    const documentType = dto.documentType.trim().toUpperCase();
+    const documentNumber = dto.documentNumber.trim().toUpperCase();
+    if (documentType === 'DNI' && !/^\d{8}$/.test(documentNumber)) {
+      throw new ConflictException('El DNI debe tener 8 dígitos.');
+    }
+    if (documentType === 'CE' && !/^[A-Z0-9]{1,20}$/.test(documentNumber)) {
+      throw new ConflictException('El CE admite hasta 20 letras o dígitos.');
+    }
+
+    try {
+      return await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          name: dto.name.trim(),
+          documentType,
+          documentNumber,
+          address: dto.address.trim(),
+          phone: dto.phone.trim(),
+          phoneCountry: dto.phoneCountry.trim().toUpperCase(),
+        },
+        select: profileSelect,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Este documento ya está registrado en otra cuenta.');
+      }
+      throw error;
+    }
   }
 
   updateRole(userId: number, role: Role, actorUserId: number) {

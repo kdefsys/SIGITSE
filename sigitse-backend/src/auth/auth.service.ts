@@ -1,6 +1,6 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
@@ -15,7 +15,15 @@ export class AuthService {
 
   // Registrar un nuevo administrado / usuario
   async register(registerDto: RegisterDto) {
-    const { email, password, name } = registerDto;
+    const { email, password, name, documentType, documentNumber, address, phone, phoneCountry } = registerDto;
+    const normalizedDocumentType = documentType.trim().toUpperCase();
+    const normalizedDocumentNumber = documentNumber.trim().toUpperCase();
+    if (normalizedDocumentType === 'DNI' && !/^\d{8}$/.test(normalizedDocumentNumber)) {
+      throw new BadRequestException('El DNI debe tener 8 dígitos.');
+    }
+    if (normalizedDocumentType === 'CE' && !/^[A-Z0-9]{1,20}$/.test(normalizedDocumentNumber)) {
+      throw new BadRequestException('El CE admite hasta 20 letras o dígitos.');
+    }
 
     // 1. Verificar si el correo ya existe
     const existingUser = await this.prisma.user.findUnique({
@@ -30,13 +38,26 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // 3. Creamos el usuario en la base de datos
-    const user = await this.prisma.user.create({
-      data: {
-        email,
-        name,
-        password: hashedPassword,
-      },
-    });
+    let user;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          email: email.trim().toLowerCase(),
+          name: name.trim(),
+          password: hashedPassword,
+          documentType: normalizedDocumentType,
+          documentNumber: normalizedDocumentNumber,
+          address: address.trim(),
+          phone: phone.trim(),
+          phoneCountry: phoneCountry.trim().toUpperCase(),
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Este documento ya está registrado en otra cuenta.');
+      }
+      throw error;
+    }
 
     // 4. Generaramos el Token JWT de sesión
     const token = await this.generateToken(user.id, user.email, user.role);

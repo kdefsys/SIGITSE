@@ -44,10 +44,10 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `PATCH` | `/itse/:id/draft` | Administrado | Editar un borrador |
 | `POST` | `/itse/:id/submit` | Administrado | Presentar un borrador |
 | `GET` | `/itse/inspectors` | Funcionario | Consultar inspectores |
-| `POST` | `/itse/:id/upload` | Administrado | Cargar un documento |
 | `GET` | `/itse/:id/documents/:documentId/download` | Administrado, funcionario o inspector | Descargar un documento |
-| `PATCH` | `/itse/:id/review` | Funcionario | Revisar una solicitud |
+| `PATCH` | `/itse/:id/review` | Funcionario | Emitir dictamen |
 | `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |
+| `PATCH` | `/itse/:id/inspection-result` | Inspector asignado | Registrar resultado |
 | `POST` | `/itse/:id/payment` | Administrado | Registrar un pago |
 | `GET` | `/admin/dashboard` | Administrador | Consultar el panel de administración |
 | `GET` | `/admin/users` | Administrador | Listar usuarios |
@@ -55,7 +55,7 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 
 Las rutas de transición como `/submit` y `/review` representan acciones del flujo de trabajo sobre una solicitud.
 
-El seed crea cuatro cuentas locales: `admin@example.com`, `funcionario@example.com`, `inspector@example.com` y `administrado@example.com`, con contraseña `123456`. Repetirlo conserva las cuentas existentes. No se crean estas cuentas en producción ni en bases remotas.
+El seed crea cuatro cuentas locales: `admin@example.com`, `funcionario@example.com`, `inspector@example.com` y `administrado@example.com`, con contraseña `123456`. Repetirlo actualiza solo esas cuentas y conserva los demás datos. No se crean estas cuentas en producción ni en bases remotas.
 
 Para borrar los datos locales de prueba, aplicar las migraciones y cargar las cuentas y feriados, ejecutar `npm run db:reset` desde `sigitse-backend`. Este comando elimina todos los datos de la base configurada en `.env`; el arranque normal los conserva.
 

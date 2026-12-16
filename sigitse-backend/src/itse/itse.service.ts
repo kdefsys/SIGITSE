@@ -4,14 +4,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { RequestStatus, Role } from '@prisma/client';
+import { Prisma, RequestStatus, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
+import {
+  RecordInspectionResultDto,
+  InspectionResult,
+} from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
-import { normalizeRequestFields, validateRequestFields } from './request-fields';
+import {
+  normalizeRequestFields,
+  validateRequestFields,
+} from './request-fields';
 import { calculateDueDate, dateOnlyUtc, limaDate } from './business-calendar';
 import {
   itseRequestResponseInclude,
@@ -24,6 +31,7 @@ const HISTORY_ACTION = {
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
   PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
   INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
+  INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
   STATUS_CHANGED: 'ESTADO_ACTUALIZADO',
 } as const;
 
@@ -35,14 +43,18 @@ export class ItseService {
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          applicationCase: dto.applicationCase,
+          establishmentFunctions: dto.establishmentFunctions,
           title: dto.title ?? '',
           description: dto.description ?? '',
           applicantName: dto.applicantName,
+          applicantCondition: dto.applicantCondition,
+          applicantAddress: dto.applicantAddress,
           applicantDocumentType: dto.applicantDocumentType,
           applicantDocumentNumber: dto.applicantDocumentNumber,
           applicantEmail: dto.applicantEmail,
@@ -51,7 +63,15 @@ export class ItseService {
           establishmentBusinessName: dto.establishmentBusinessName,
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
+          establishmentReference: dto.establishmentReference,
+          establishmentLocality: dto.establishmentLocality,
           establishmentDistrict: dto.establishmentDistrict,
+          establishmentActivity: dto.establishmentActivity,
+          establishmentOpeningHours: dto.establishmentOpeningHours,
+          establishmentArea: dto.establishmentArea,
+          establishmentFloorCount: dto.establishmentFloorCount,
+          establishmentOperatingFloors: dto.establishmentOperatingFloors,
+          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
           userId,
           status: RequestStatus.BORRADOR,
           startedAt: null,
@@ -81,18 +101,30 @@ export class ItseService {
   }
 
   async updateDraft(id: number, userId: number, dto: SaveItseDraftDto) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
+          ...(dto.applicationCase !== undefined
+            ? { applicationCase: dto.applicationCase }
+            : {}),
+          ...(dto.establishmentFunctions !== undefined
+            ? { establishmentFunctions: dto.establishmentFunctions }
+            : {}),
           ...(dto.title !== undefined ? { title: dto.title } : {}),
           ...(dto.description !== undefined
             ? { description: dto.description }
             : {}),
           ...(dto.applicantName !== undefined
             ? { applicantName: dto.applicantName }
+            : {}),
+          ...(dto.applicantCondition !== undefined
+            ? { applicantCondition: dto.applicantCondition }
+            : {}),
+          ...(dto.applicantAddress !== undefined
+            ? { applicantAddress: dto.applicantAddress }
             : {}),
           ...(dto.applicantDocumentType !== undefined
             ? { applicantDocumentType: dto.applicantDocumentType }
@@ -118,8 +150,32 @@ export class ItseService {
           ...(dto.establishmentAddress !== undefined
             ? { establishmentAddress: dto.establishmentAddress }
             : {}),
+          ...(dto.establishmentReference !== undefined
+            ? { establishmentReference: dto.establishmentReference }
+            : {}),
+          ...(dto.establishmentLocality !== undefined
+            ? { establishmentLocality: dto.establishmentLocality }
+            : {}),
           ...(dto.establishmentDistrict !== undefined
             ? { establishmentDistrict: dto.establishmentDistrict }
+            : {}),
+          ...(dto.establishmentActivity !== undefined
+            ? { establishmentActivity: dto.establishmentActivity }
+            : {}),
+          ...(dto.establishmentOpeningHours !== undefined
+            ? { establishmentOpeningHours: dto.establishmentOpeningHours }
+            : {}),
+          ...(dto.establishmentArea !== undefined
+            ? { establishmentArea: dto.establishmentArea }
+            : {}),
+          ...(dto.establishmentFloorCount !== undefined
+            ? { establishmentFloorCount: dto.establishmentFloorCount }
+            : {}),
+          ...(dto.establishmentOperatingFloors !== undefined
+            ? { establishmentOperatingFloors: dto.establishmentOperatingFloors }
+            : {}),
+          ...(dto.establishmentRiskDeclaration !== undefined
+            ? { establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration) }
             : {}),
         },
       });
@@ -144,9 +200,13 @@ export class ItseService {
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId, status: RequestStatus.BORRADOR },
       select: {
+        applicationCase: true,
+        establishmentFunctions: true,
         title: true,
         description: true,
         applicantName: true,
+        applicantCondition: true,
+        applicantAddress: true,
         applicantDocumentType: true,
         applicantDocumentNumber: true,
         applicantEmail: true,
@@ -155,13 +215,24 @@ export class ItseService {
         establishmentBusinessName: true,
         establishmentRuc: true,
         establishmentAddress: true,
+        establishmentReference: true,
+        establishmentLocality: true,
         establishmentDistrict: true,
+        establishmentActivity: true,
+        establishmentOpeningHours: true,
+        establishmentArea: true,
+        establishmentFloorCount: true,
+        establishmentOperatingFloors: true,
+        establishmentRiskDeclaration: true,
       },
     });
     if (!draft) {
       throw new NotFoundException('Borrador no encontrado.');
     }
-    const fields = normalizeRequestFields(draft);
+    const fields = normalizeRequestFields({
+      ...draft,
+      ...(await this.getApplicantProfile(userId)),
+    });
     validateRequestFields(fields, true);
 
     const startedAt = new Date();
@@ -171,6 +242,7 @@ export class ItseService {
         where: { id, userId, status: RequestStatus.BORRADOR },
         data: {
           ...fields,
+          establishmentRiskDeclaration: asJsonField(fields.establishmentRiskDeclaration),
           status: RequestStatus.PENDIENTE,
           startedAt,
           dueAt,
@@ -196,7 +268,7 @@ export class ItseService {
   }
 
   async create(dto: CreateItseRequestDto, userId: number) {
-    dto = normalizeRequestFields(dto);
+    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
     validateRequestFields(dto, true);
     const startedAt = new Date();
     const dueAt = await this.calculateDueAt(startedAt);
@@ -204,9 +276,13 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
         data: {
+          applicationCase: dto.applicationCase,
+          establishmentFunctions: dto.establishmentFunctions,
           title: dto.title,
           description: dto.description,
           applicantName: dto.applicantName,
+          applicantCondition: dto.applicantCondition,
+          applicantAddress: dto.applicantAddress,
           applicantDocumentType: dto.applicantDocumentType,
           applicantDocumentNumber: dto.applicantDocumentNumber,
           applicantEmail: dto.applicantEmail,
@@ -215,7 +291,15 @@ export class ItseService {
           establishmentBusinessName: dto.establishmentBusinessName,
           establishmentRuc: dto.establishmentRuc,
           establishmentAddress: dto.establishmentAddress,
+          establishmentReference: dto.establishmentReference,
+          establishmentLocality: dto.establishmentLocality,
           establishmentDistrict: dto.establishmentDistrict,
+          establishmentActivity: dto.establishmentActivity,
+          establishmentOpeningHours: dto.establishmentOpeningHours,
+          establishmentArea: dto.establishmentArea,
+          establishmentFloorCount: dto.establishmentFloorCount,
+          establishmentOperatingFloors: dto.establishmentOperatingFloors,
+          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
           userId,
           startedAt,
           dueAt,
@@ -335,10 +419,24 @@ export class ItseService {
     }
     const currentRequest = await this.prisma.itseRequest.findFirst({
       where: this.accessWhere(id, userId, role),
-      select: { status: true },
+      select: { status: true, inspectorId: true, inspectionRespondedAt: true },
     });
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (
+      currentRequest.status === RequestStatus.APROBADO ||
+      currentRequest.status === RequestStatus.RECHAZADO
+    ) {
+      throw new BadRequestException('La solicitud ya tiene un dictamen final.');
+    }
+    if (
+      reviewDto.action === ReviewAction.APROBAR &&
+      (!currentRequest.inspectorId || !currentRequest.inspectionRespondedAt)
+    ) {
+      throw new BadRequestException(
+        'Asigna un inspector y espera su resultado antes de aprobar la solicitud.',
+      );
     }
 
     const observation = reviewDto.observation?.trim();
@@ -406,6 +504,46 @@ export class ItseService {
         },
       });
       return payment;
+    });
+  }
+
+  async recordInspectionResult(
+    id: number,
+    dto: RecordInspectionResultDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.INSPECTOR) {
+      throw new ForbiddenException('Solo el inspector asignado puede registrar el resultado.');
+    }
+    const request = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(id, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!request) throw new NotFoundException('Solicitud no encontrada.');
+    if (request.status !== RequestStatus.EN_REVISION) {
+      throw new BadRequestException('La solicitud no está pendiente de resultado de inspección.');
+    }
+
+    const observation = dto.observation.trim();
+    return this.prisma.$transaction(async (transaction) => {
+      const updated = await transaction.itseRequest.update({
+        where: { id },
+        data: {
+          inspectionResult: dto.result,
+          inspectionObservation: observation,
+          inspectionRespondedAt: new Date(),
+        },
+      });
+      await transaction.itseRequestHistory.create({
+        data: {
+          requestId: id,
+          actorId: userId,
+          action: HISTORY_ACTION.INSPECTION_RECORDED,
+          description: `Resultado del inspector: ${dto.result === InspectionResult.CONFORME ? 'conforme' : 'con observaciones'}. ${observation}`,
+        },
+      });
+      return updated;
     });
   }
 
@@ -500,6 +638,33 @@ export class ItseService {
     }
   }
 
+  private async getApplicantProfile(userId: number) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        name: true,
+        email: true,
+        documentType: true,
+        documentNumber: true,
+        address: true,
+        phone: true,
+        phoneCountry: true,
+      },
+    });
+    if (!user || !user.documentType || !user.documentNumber || !user.address || !user.phone || !user.phoneCountry) {
+      throw new BadRequestException('Completa tu perfil antes de guardar la solicitud.');
+    }
+    return {
+      applicantName: user.name,
+      applicantAddress: user.address,
+      applicantDocumentType: user.documentType,
+      applicantDocumentNumber: user.documentNumber,
+      applicantEmail: user.email,
+      applicantPhone: user.phone,
+      applicantPhoneCountry: user.phoneCountry,
+    };
+  }
+
   private async calculateDueAt(startedAt: Date) {
     const startDate = new Date(`${limaDate(startedAt)}T00:00:00.000Z`);
     const holidayEnd = new Date(startDate);
@@ -516,4 +681,12 @@ export class ItseService {
       new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10))),
     );
   }
+}
+
+function asJsonField(
+  value: unknown,
+): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return Prisma.DbNull;
+  return value as Prisma.InputJsonValue;
 }

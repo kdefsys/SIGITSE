@@ -2,12 +2,17 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import api from '../api/axios';
-import type { ItseRequest } from '../types';
+import type { ApplicantProfile, ItseRequest } from '../types';
+import { applicationCaseOptions, establishmentFunctionOptions, itseProcedureLabel } from '../itse-options';
+import { riskCriterionOptions, type EstablishmentRiskDeclaration } from '../risk-declaration-options';
 
 interface DraftFields {
+  applicationCase: string;
   title: string;
   description: string;
   applicantName: string;
+  applicantCondition: string;
+  applicantAddress: string;
   applicantDocumentType: string;
   applicantDocumentNumber: string;
   applicantEmail: string;
@@ -16,16 +21,27 @@ interface DraftFields {
   establishmentBusinessName: string;
   establishmentRuc: string;
   establishmentAddress: string;
+  establishmentReference: string;
+  establishmentLocality: string;
   establishmentDistrict: string;
+  establishmentActivity: string;
+  establishmentOpeningHours: string;
+  establishmentArea: string;
+  establishmentFloorCount: string;
+  establishmentOperatingFloors: string;
 }
 
 type FieldName = keyof DraftFields;
 type FieldErrors = Partial<Record<FieldName, string>>;
+const optionalFields: FieldName[] = ['establishmentRuc', 'establishmentReference', 'establishmentLocality'];
 
-const fieldLimits: Record<FieldName, number> = {
+const fieldLimits: Partial<Record<FieldName, number>> = {
+  applicationCase: 32,
   title: 200,
   description: 2000,
   applicantName: 200,
+  applicantCondition: 32,
+  applicantAddress: 300,
   applicantDocumentType: 3,
   applicantDocumentNumber: 20,
   applicantEmail: 254,
@@ -34,7 +50,12 @@ const fieldLimits: Record<FieldName, number> = {
   establishmentBusinessName: 200,
   establishmentRuc: 11,
   establishmentAddress: 300,
+  establishmentReference: 300,
+  establishmentLocality: 100,
   establishmentDistrict: 100,
+  establishmentActivity: 500,
+  establishmentOpeningHours: 200,
+  establishmentOperatingFloors: 200,
 };
 
 const regionNames = new Intl.DisplayNames(['es'], { type: 'region' });
@@ -45,36 +66,51 @@ const phoneCountries = getCountries()
 interface Props {
   isOpen: boolean;
   draft: ItseRequest | null;
+  profile: ApplicantProfile | null;
   onClose: () => void;
   onSuccess: () => void | Promise<void>;
 }
 
-export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, onSuccess }) => {
+export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, onClose, onSuccess }) => {
   const [fields, setFields] = useState<DraftFields>(() => {
-    const storedPhone = draft?.applicantPhone ?? '';
+    const storedPhone = profile?.phone ?? draft?.applicantPhone ?? '';
     const parsedPhone = parsePhoneNumberFromString(storedPhone, { defaultCountry: 'PE', extract: false });
-    const country = draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
+    const country = profile?.phoneCountry || draft?.applicantPhoneCountry || parsedPhone?.country || 'PE';
     const prefix = isSupportedCountry(country) ? `+${getCountryCallingCode(country)}` : '';
     return {
+    applicationCase: draft?.applicationCase ?? '',
     title: draft?.title ?? '',
     description: draft?.description ?? '',
-    applicantName: draft?.applicantName ?? '',
-    applicantDocumentType: draft?.applicantDocumentType ?? '',
-    applicantDocumentNumber: draft?.applicantDocumentNumber ?? '',
-    applicantEmail: draft?.applicantEmail ?? '',
+    applicantName: profile?.name ?? draft?.applicantName ?? '',
+    applicantCondition: draft?.applicantCondition ?? '',
+    applicantAddress: profile?.address ?? draft?.applicantAddress ?? '',
+    applicantDocumentType: profile?.documentType ?? draft?.applicantDocumentType ?? '',
+    applicantDocumentNumber: profile?.documentNumber ?? draft?.applicantDocumentNumber ?? '',
+    applicantEmail: profile?.email ?? draft?.applicantEmail ?? '',
     applicantPhone: parsedPhone?.country === country && !parsedPhone.ext
       ? parsedPhone.nationalNumber
       : prefix && storedPhone.startsWith(prefix) ? storedPhone.slice(prefix.length) : storedPhone,
-    applicantPhoneCountry: country,
+    applicantPhoneCountry: profile?.phoneCountry ?? country,
     establishmentBusinessName: draft?.establishmentBusinessName ?? '',
     establishmentRuc: draft?.establishmentRuc ?? '',
     establishmentAddress: draft?.establishmentAddress ?? '',
+    establishmentReference: draft?.establishmentReference ?? '',
+    establishmentLocality: draft?.establishmentLocality ?? '',
     establishmentDistrict: draft ? draft.establishmentDistrict ?? '' : 'San Miguel',
+    establishmentActivity: draft?.establishmentActivity ?? '',
+    establishmentOpeningHours: draft?.establishmentOpeningHours ?? '',
+    establishmentArea: draft?.establishmentArea == null ? '' : String(draft.establishmentArea),
+    establishmentFloorCount: draft?.establishmentFloorCount == null ? '' : String(draft.establishmentFloorCount),
+    establishmentOperatingFloors: draft?.establishmentOperatingFloors ?? '',
     };
   });
+  const [establishmentFunctions, setEstablishmentFunctions] = useState<ItseRequest['establishmentFunctions']>(() => draft?.establishmentFunctions ?? []);
+  const [riskDeclaration, setRiskDeclaration] = useState<EstablishmentRiskDeclaration>(() => draft?.establishmentRiskDeclaration ?? ({
+    version: 'ANITSE_20250528_200' as const, criteria: {}, additionalFactors: { glpOrFuel: null, boiler: null }, declarationAccepted: false,
+  } satisfies EstablishmentRiskDeclaration));
+  const [riskDeclarationError, setRiskDeclarationError] = useState('');
+  const [functionsError, setFunctionsError] = useState('');
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
-  const [file, setFile] = useState<File | null>(null);
-  const [documentUploaded, setDocumentUploaded] = useState(false);
   const [action, setAction] = useState<'draft' | 'present' | null>(null);
   const [error, setError] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -114,12 +150,51 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       }
     }
     const errors: FieldErrors = {};
+    const selectedFunctionsError = present && !establishmentFunctions.length ? 'Selecciona al menos una función del establecimiento.' : '';
+    setFunctionsError(selectedFunctionsError);
+    const selectedCriteria = riskCriterionOptions
+      .filter(({ function: functionValue }) => establishmentFunctions.includes(functionValue))
+      .flatMap(({ criteria }) => criteria.map(([code]) => code));
+    const allCriteria = riskCriterionOptions.flatMap(({ function: functionValue, criteria }) =>
+      criteria.map(([code]) => [code, establishmentFunctions.includes(functionValue)] as const),
+    );
+    const declarationError = present && (
+      !selectedCriteria.every((code) => riskDeclaration.criteria[code])
+        ? 'Indica si cada característica aplica o no corresponde.'
+        : riskDeclaration.additionalFactors.glpOrFuel === null || riskDeclaration.additionalFactors.boiler === null
+          ? 'Responde los dos factores adicionales del Anexo 2.'
+          : !riskDeclaration.declarationAccepted
+            ? 'Confirma que la información declarada es correcta.'
+          : ''
+    );
+    setRiskDeclarationError(declarationError || '');
     for (const name of Object.keys(values) as FieldName[]) {
-      if (values[name].length > fieldLimits[name]) errors[name] = `Máximo ${fieldLimits[name]} caracteres.`;
+      const limit = fieldLimits[name];
+      if (limit !== undefined && values[name].length > limit) errors[name] = `Máximo ${limit} caracteres.`;
+    }
+    const numericValues = {
+      establishmentArea: values.establishmentArea === '' ? null : Number(values.establishmentArea),
+      establishmentFloorCount: values.establishmentFloorCount === '' ? null : Number(values.establishmentFloorCount),
+    };
+    for (const name of ['establishmentArea', 'establishmentFloorCount'] as const) {
+      const value = numericValues[name];
+      if (value != null && (!Number.isFinite(value) || (present && value <= 0))) {
+        errors[name] = name === 'establishmentArea' ? 'Ingresa un área mayor que cero.' : 'Ingresa un número entero mayor que cero.';
+      }
+      if (name === 'establishmentFloorCount' && value != null &&
+        (!Number.isInteger(value) || value < -2147483648 || value > 2147483647)) {
+        errors[name] = 'Ingresa un número entero de pisos válido.';
+      }
     }
     if (present) {
+      if (values.applicationCase && !applicationCaseOptions.some((option) => option.value === values.applicationCase)) {
+        errors.applicationCase = 'Selecciona un supuesto de aplicación válido.';
+      }
       for (const name of Object.keys(values) as FieldName[]) {
-        if (!values[name] && name !== 'establishmentRuc') errors[name] = 'Completa este campo.';
+        if (!values[name] && !optionalFields.includes(name)) errors[name] = 'Completa este campo.';
+      }
+      if (values.applicantCondition && !['PROPIETARIO', 'REPRESENTANTE_LEGAL', 'CONDUCTOR_ADMINISTRADOR'].includes(values.applicantCondition)) {
+        errors.applicantCondition = 'Selecciona una condición válida del solicitante.';
       }
       if (values.establishmentRuc && !/^\d{11}$/.test(values.establishmentRuc)) {
         errors.establishmentRuc = 'El RUC debe tener 11 dígitos.';
@@ -143,6 +218,11 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
         errors.applicantPhone = 'Ingresa un teléfono válido para el país seleccionado.';
       }
       if (values.establishmentDistrict !== 'San Miguel') errors.establishmentDistrict = 'Confirma que el establecimiento está en San Miguel, Lima.';
+      if (values.establishmentOperatingFloors && !values.establishmentOperatingFloors.split(',').every(
+        (floor) => /^(?:[1-9]\d*|planta baja|s[oó]tano(?: [1-9]\d*)?|semis[oó]tano(?: [1-9]\d*)?)$/i.test(floor.trim()),
+      )) {
+        errors.establishmentOperatingFloors = 'Separa con comas los pisos: sótano, semisótano, planta baja o números de piso.';
+      }
     }
     setFieldErrors(errors);
     const firstError = Object.keys(errors)[0];
@@ -151,40 +231,56 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
       document.getElementById(`request-${firstError}`)?.focus();
       return;
     }
+    if (selectedFunctionsError) {
+      setError('Revisa los campos marcados.');
+      document.getElementById('request-functions-ALMACEN')?.focus();
+      return;
+    }
+    if (declarationError) {
+      setError('Revisa la declaración del Anexo 2.');
+      document.getElementById('request-risk-declaration')?.focus();
+      return;
+    }
 
     setAction(present ? 'present' : 'draft');
     let id = savedDraftId;
     let saved = false;
     try {
+      const declarationToSave = present ? {
+        ...riskDeclaration,
+        criteria: Object.fromEntries(allCriteria.map(([code, appliesToSelectedFunction]) => [
+          code,
+          appliesToSelectedFunction ? riskDeclaration.criteria[code] : 'NO_CORRESPONDE',
+        ])),
+      } : riskDeclaration;
+      const payload = { ...values, ...numericValues, applicantCondition: values.applicantCondition || null,
+        applicationCase: values.applicationCase || null, establishmentFunctions,
+        establishmentRiskDeclaration: declarationToSave };
       if (id) {
-        await api.patch(`/itse/${id}/draft`, values);
+        await api.patch(`/itse/${id}/draft`, payload);
       } else {
-        const response = await api.post<ItseRequest>('/itse/drafts', values);
+        const response = await api.post<ItseRequest>('/itse/drafts', payload);
         id = response.data.id;
         setSavedDraftId(id);
       }
       saved = true;
 
-      if (file) {
-        const formData = new FormData();
-        formData.append('file', file);
-        await api.post(`/itse/${id}/upload`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        setFile(null);
-        setDocumentUploaded(true);
-      }
       if (present) await api.post(`/itse/${id}/submit`);
       await onSuccess();
       onClose();
     } catch (err: unknown) {
-      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors }>(err)
+      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string; establishmentRiskDeclaration?: string } }>(err)
         ? err.response?.data
         : undefined;
       const message = response?.message;
       if (response?.errors) {
-        setFieldErrors(response.errors);
-        document.getElementById(`request-${Object.keys(response.errors)[0]}`)?.focus();
+        if (response.errors.establishmentFunctions) setFunctionsError(response.errors.establishmentFunctions);
+        if (response.errors.establishmentRiskDeclaration) setRiskDeclarationError(response.errors.establishmentRiskDeclaration);
+        const firstField = Object.keys(response.errors).find((key): key is FieldName => key in fields);
+        if (firstField) {
+          setFieldErrors(response.errors);
+          document.getElementById(`request-${firstField}`)?.focus();
+        }
       }
       setError(Array.isArray(message) ? message.join(', ') : message || 'No se pudo completar la operación. Inténtalo nuevamente.');
       // Keep the saved ID and entered values so retrying does not create another draft.
@@ -195,20 +291,35 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
   };
 
   const field = (name: FieldName, label: string, type = 'text', placeholder?: string) => {
+    const profileField = ['applicantName', 'applicantAddress', 'applicantDocumentType', 'applicantDocumentNumber', 'applicantEmail', 'applicantPhone', 'applicantPhoneCountry'].includes(name);
     const props = {
       id: `request-${name}`,
       name,
       value: fields[name],
-      required: name !== 'establishmentRuc',
+      required: !optionalFields.includes(name),
       'aria-invalid': Boolean(fieldErrors[name]),
       'aria-describedby': fieldErrors[name] ? `request-${name}-error` : undefined,
       onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => changeField(name, e.target.value),
+      readOnly: profileField,
+      disabled: profileField && (name === 'applicantDocumentType' || name === 'applicantPhoneCountry'),
       style: { ...inputStyle, border: fieldErrors[name] ? '1px solid #dc2626' : inputStyle.border },
     };
     return (
       <div style={{ marginBottom: '1rem', flex: 1, minWidth: 0 }}>
         <label htmlFor={props.id} style={labelStyle}>{label} {props.required && <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span>}</label>
-        {name === 'applicantPhoneCountry'
+        {name === 'applicationCase'
+          ? <select {...props}>
+              <option value="">Selecciona una opción</option>
+              {applicationCaseOptions.map(({ value, label: optionLabel }) => <option key={value} value={value}>{optionLabel}</option>)}
+            </select>
+          : name === 'applicantCondition'
+          ? <select {...props}>
+              <option value="">Selecciona una opción</option>
+              <option value="PROPIETARIO">Propietario</option>
+              <option value="REPRESENTANTE_LEGAL">Representante legal</option>
+              <option value="CONDUCTOR_ADMINISTRADOR">Conductor / administrador</option>
+            </select>
+          : name === 'applicantPhoneCountry'
           ? <select {...props}>
               {!isSupportedCountry(fields.applicantPhoneCountry) && <option value={fields.applicantPhoneCountry}>Selecciona un país</option>}
               {phoneCountries.map(({ code, name: countryName, prefix }) => <option key={code} value={code}>{countryName} ({prefix})</option>)}
@@ -221,8 +332,14 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
             </select>
           : name === 'description'
           ? <textarea {...props} placeholder={placeholder} style={{ ...props.style, minHeight: '90px', fontFamily: 'inherit' }} />
-          : <input {...props} type={type} inputMode={name === 'establishmentRuc' ? 'numeric' : undefined} placeholder={placeholder} />}
+          : <input {...props} type={type}
+              step={type === 'number' ? name === 'establishmentArea' ? 'any' : '1' : undefined}
+              inputMode={name === 'establishmentArea' ? 'decimal' : name === 'establishmentRuc' || name === 'establishmentFloorCount' ? 'numeric' : undefined}
+              placeholder={placeholder} />}
         {fieldErrors[name] && <p id={`request-${name}-error`} style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.25rem' }}>{fieldErrors[name]}</p>}
+        {name === 'applicationCase' && <p style={{ color: '#64748b', fontSize: '0.85rem' }}>
+          {applicationCaseOptions.find((option) => option.value === fields.applicationCase)?.description}
+        </p>}
       </div>
     );
   };
@@ -239,10 +356,18 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
         </p>
         <form noValidate onSubmit={(e) => { e.preventDefault(); void save(true); }}>
           <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <h4>Datos del procedimiento</h4>
+            <label htmlFor="request-procedure-type" style={labelStyle}>Tipo de ITSE</label>
+            <input id="request-procedure-type" value={itseProcedureLabel} readOnly style={{ ...inputStyle, background: '#f1f5f9', marginBottom: '1rem' }} />
+            {field('applicationCase', 'Supuesto de aplicación')}
             {field('title', 'Nombre del establecimiento', 'text', 'Ej: Local Comercial A-102')}
             {field('description', 'Descripción de la solicitud')}
             <h4>Datos del solicitante</h4>
+            <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Tus datos personales provienen de tu perfil. Puedes actualizarlos desde “Mi perfil”.</p>
+            {field('applicantCondition', 'Condición del solicitante')}
             {field('applicantName', 'Nombre completo')}
+            {field('applicantAddress', 'Domicilio del solicitante', 'text', 'Dirección completa, incluido el distrito')}
+            <p style={{ color: '#64748b', fontSize: '0.85rem' }}>El domicilio del solicitante puede estar fuera de San Miguel.</p>
             <div style={{ display: 'flex', gap: '0.75rem' }}>
               {field('applicantDocumentType', 'Tipo de documento')}
               {field('applicantDocumentNumber', 'Número de documento')}
@@ -253,9 +378,89 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
               {field('applicantPhone', 'Número de teléfono', 'tel')}
             </div>
             <h4>Datos del establecimiento</h4>
+            <fieldset id="request-establishmentFunctions" aria-invalid={Boolean(functionsError)}
+              aria-describedby={functionsError ? 'request-functions-error' : undefined}
+              style={{ border: functionsError ? '1px solid #dc2626' : '1px solid #cbd5e1', borderRadius: '6px', marginBottom: '1rem', padding: '0.75rem' }}>
+              <legend style={labelStyle}>Función del establecimiento <span aria-hidden="true" style={{ color: '#dc2626' }}>*</span></legend>
+              <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Puedes elegir más de una.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' }}>
+                {establishmentFunctionOptions.map(({ value, label }) => <label key={value} htmlFor={`request-functions-${value}`}>
+                  <input id={`request-functions-${value}`} type="checkbox" checked={establishmentFunctions.includes(value)}
+                    onChange={(event) => {
+                      setEstablishmentFunctions((current) => event.target.checked ? [...current, value] : current.filter((item) => item !== value));
+                      if (!event.target.checked) {
+                        const removedCodes: string[] = riskCriterionOptions.find((item) => item.function === value)?.criteria.map(([code]) => code) ?? [];
+                        setRiskDeclaration((current) => ({ ...current, criteria: Object.fromEntries(Object.entries(current.criteria).filter(([code]) => !removedCodes.includes(code))) }));
+                      }
+                      setFunctionsError('');
+                      setRiskDeclarationError('');
+                    }} /> {label}
+                </label>)}
+              </div>
+              {functionsError && <p id="request-functions-error" style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{functionsError}</p>}
+            </fieldset>
+            <fieldset id="request-risk-declaration" style={{ border: riskDeclarationError ? '1px solid #dc2626' : '1px solid #cbd5e1', borderRadius: '6px', marginBottom: '1rem', padding: '0.75rem' }}>
+              <legend style={labelStyle}>Características declaradas del establecimiento (Anexo 2)</legend>
+              <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Órgano ejecutante: Municipalidad Distrital de San Miguel.</p>
+              <p style={{ color: '#64748b', fontSize: '0.85rem' }}>Para cada característica de las funciones elegidas, indica si aplica o no corresponde. Las funciones no seleccionadas se declaran automáticamente como “No corresponde”. Esto no calcula el nivel de riesgo.</p>
+              {riskCriterionOptions.filter(({ function: functionValue }) => establishmentFunctions.includes(functionValue)).map(({ function: functionValue, label, criteria }) => (
+                <details key={functionValue} style={{ margin: '0.5rem 0' }}>
+                  <summary style={{ cursor: 'pointer', fontWeight: 600 }}>{label}</summary>
+                  {criteria.map(([code, criterionLabel]) => (
+                    <div key={code} style={{ borderTop: '1px solid #e2e8f0', padding: '0.65rem 0' }}>
+                      <p style={{ margin: '0 0 0.35rem' }}><strong>{code}</strong> {criterionLabel}</p>
+                      {(['APLICA', 'NO_CORRESPONDE'] as const).map((answer) => (
+                        <label key={answer} style={{ marginRight: '1rem' }}>
+                          <input type="radio" name={`request-risk-${code}`} checked={riskDeclaration.criteria[code] === answer}
+                            onChange={() => {
+                              setRiskDeclaration((current) => ({ ...current, criteria: { ...current.criteria, [code]: answer } }));
+                              setRiskDeclarationError('');
+                            }} /> {answer === 'APLICA' ? 'Aplica' : 'No corresponde'}
+                        </label>
+                      ))}
+                    </div>
+                  ))}
+                </details>
+              ))}
+              <div style={{ borderTop: '1px solid #cbd5e1', paddingTop: '0.75rem' }}>
+                <strong>Factores adicionales para todas las funciones</strong>
+                {([
+                  ['glpOrFuel', 'Tanque de GLP en cantidad superior a 0.45 m³ y/o combustible líquido en cantidad superior a 1 m³.'],
+                  ['boiler', 'El establecimiento usa caldero.'],
+                ] as const).map(([name, label]) => (
+                  <div key={name} style={{ marginTop: '0.5rem' }}>
+                    <p style={{ margin: '0 0 0.25rem' }}>{label}</p>
+                    {([true, false] as const).map((answer) => <label key={String(answer)} style={{ marginRight: '1rem' }}>
+                      <input type="radio" name={`request-risk-factor-${name}`} checked={riskDeclaration.additionalFactors[name] === answer}
+                        onChange={() => {
+                          setRiskDeclaration((current) => ({ ...current, additionalFactors: { ...current.additionalFactors, [name]: answer } }));
+                          setRiskDeclarationError('');
+                        }} /> {answer ? 'Sí' : 'No'}
+                    </label>)}
+                  </div>
+                ))}
+              </div>
+              <label style={{ display: 'block', marginTop: '1rem' }}>
+                <input type="checkbox" checked={riskDeclaration.declarationAccepted}
+                  onChange={(event) => {
+                    setRiskDeclaration((current) => ({ ...current, declarationAccepted: event.target.checked }));
+                    setRiskDeclarationError('');
+                  }} /> Confirmo que la información declarada es correcta.
+              </label>
+              {riskDeclarationError && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{riskDeclarationError}</p>}
+            </fieldset>
             {field('establishmentBusinessName', 'Razón social o nombre del titular')}
             {field('establishmentRuc', 'RUC (si corresponde)', 'text', '11 dígitos')}
+            {field('establishmentActivity', 'Giro o actividades', 'text', 'Ej: Venta de abarrotes')}
+            {field('establishmentOpeningHours', 'Horario de atención', 'text', 'Ej: Lunes a sábado, 08:00 a 20:00')}
+            <div style={{ display: 'flex', gap: '0.75rem' }}>
+              {field('establishmentArea', 'Área ocupada total (m²)', 'number', 'Ej: 85.5')}
+              {field('establishmentFloorCount', 'Número de pisos de la edificación', 'number', 'Ej: 3')}
+            </div>
+            {field('establishmentOperatingFloors', 'Pisos o niveles donde funciona', 'text', 'Ej: Sótano, semisótano, planta baja, 1, 2')}
             {field('establishmentAddress', 'Dirección')}
+            {field('establishmentReference', 'Referencia de dirección (opcional)', 'text', 'Ej: Frente al parque, puerta azul')}
+            {field('establishmentLocality', 'Localidad (opcional)', 'text', 'Ej: Urbanización Maranga')}
             <div style={{ marginBottom: '1rem' }}>
               <h4>Ubicación del establecimiento</h4>
               <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -283,12 +488,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, onClose, on
                   onClick={() => changeField('establishmentDistrict', 'San Miguel')}>Confirmar San Miguel</button>
                 {fieldErrors.establishmentDistrict && <p id="request-establishmentDistrict-error" role="alert" style={{ color: '#b91c1c' }}>{fieldErrors.establishmentDistrict}</p>}
               </div>}
-            </div>
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label htmlFor="request-file" style={labelStyle}>Adjuntar documento (PDF / Imagen)</label>
-              <input id="request-file" type="file" accept=".pdf,.png,.jpg,.jpeg"
-                onChange={(e) => { setFile(e.target.files?.[0] || null); setDocumentUploaded(false); }} style={inputStyle} />
-              {documentUploaded && <p>Documento adjuntado al borrador.</p>}
             </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" onClick={onClose} style={btnSecondaryStyle}>Cancelar</button>

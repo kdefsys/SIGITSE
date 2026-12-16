@@ -3,13 +3,15 @@ import { isAxiosError } from 'axios';
 import { useAuth } from '../context/auth-context';
 import api from '../api/axios';
 import { Role } from '../types';
-import type { AdminUser, ItseRequest, User } from '../types';
+import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { PaymentModal } from '../components/PaymentModal';
 import { ReviewModal } from '../components/ReviewModal';
+import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailModal } from '../components/RequestDetailModal';
+import { MyProfile } from '../components/MyProfile';
 
 function formatDueDate(value: string) {
   return new Intl.DateTimeFormat('es-PE', {
@@ -30,8 +32,8 @@ function isOverdue(value: string) {
 }
 
 export const Dashboard: React.FC = () => {
-  const { user, logout } = useAuth();
-  const [activeView, setActiveView] = useState<'requests' | 'drafts' | 'users'>(
+  const { user, logout, updateUser } = useAuth();
+  const [activeView, setActiveView] = useState<'requests' | 'drafts' | 'users' | 'profile'>(
     user?.role === Role.ADMIN ? 'users' : 'requests',
   );
   const [requests, setRequests] = useState<ItseRequest[]>([]);
@@ -41,6 +43,9 @@ export const Dashboard: React.FC = () => {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [usersError, setUsersError] = useState('');
+  const [usersNotice, setUsersNotice] = useState('');
+  const [profile, setProfile] = useState<ApplicantProfile | null>(null);
+  const [profileError, setProfileError] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
 
   // Estados para abrir modales
@@ -48,6 +53,7 @@ export const Dashboard: React.FC = () => {
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
   const [selectedPaymentId, setSelectedPaymentId] = useState<number | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
+  const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
 
@@ -83,9 +89,20 @@ export const Dashboard: React.FC = () => {
     await Promise.all([fetchRequests(), fetchDrafts()]);
   };
 
+  const fetchProfile = async () => {
+    try {
+      const response = await api.get<ApplicantProfile>('/users/me');
+      setProfile(response.data);
+      setProfileError('');
+    } catch {
+      setProfileError('No se pudo cargar el perfil.');
+    }
+  };
+
   useEffect(() => {
     let active = true;
     const loadRequests = async () => {
+      void fetchProfile();
       try {
         if (user?.role === Role.ADMIN) {
           const response = await api.get<AdminUser[]>('/admin/users');
@@ -141,6 +158,7 @@ export const Dashboard: React.FC = () => {
   const changeUserRole = async (target: AdminUser, role: User['role']) => {
     setUpdatingUserId(target.id);
     setUsersError('');
+    setUsersNotice('');
     try {
       const response = await api.patch<AdminUser>(`/admin/users/${target.id}/role`, { role });
       setUsers((currentUsers) =>
@@ -148,6 +166,7 @@ export const Dashboard: React.FC = () => {
           currentUser.id === target.id ? response.data : currentUser,
         ),
       );
+      setUsersNotice('El cambio se aplica de inmediato; recarga o inicia sesión nuevamente para actualizar el panel.');
     } catch (error) {
       setUsersError(
         isAxiosError<{ message?: string | string[] }>(error)
@@ -164,6 +183,23 @@ export const Dashboard: React.FC = () => {
   const openUsers = () => {
     setActiveView('users');
     void fetchUsers();
+  };
+
+  const profileComplete = Boolean(profile?.documentType && profile.documentNumber && profile.address && profile.phone && profile.phoneCountry);
+  const openNewDraft = () => {
+    if (!profileComplete) {
+      setActiveView('profile');
+      setProfileError('Completa tu perfil antes de crear una solicitud.');
+      return;
+    }
+    setSelectedDraft(null);
+    setIsCreateOpen(true);
+  };
+
+  const saveProfile = (nextProfile: ApplicantProfile) => {
+    setProfile(nextProfile);
+    setProfileError('');
+    if (user) updateUser({ ...user, name: nextProfile.name });
   };
 
   const roleLabels: Record<User['role'], string> = {
@@ -229,6 +265,14 @@ export const Dashboard: React.FC = () => {
                 </button>
               </li>
             )}
+            <li>
+              <button
+                className={`sidebar-link${activeView === 'profile' ? ' sidebar-link-active' : ''}`}
+                onClick={() => { setActiveView('profile'); void fetchProfile(); }}
+              >
+                <span aria-hidden="true">♙</span> Mi cuenta
+              </button>
+            </li>
           </ul>
         </nav>
 
@@ -256,6 +300,8 @@ export const Dashboard: React.FC = () => {
               ? 'Gestión de usuarios'
               : activeView === 'drafts'
                 ? 'Mis borradores'
+                : activeView === 'profile'
+                  ? 'Mi cuenta'
                 : 'Panel de Control'}
           </h1>
           <p style={{ color: '#64748b' }}>
@@ -263,11 +309,18 @@ export const Dashboard: React.FC = () => {
               ? 'Consulta las cuentas registradas y administra sus roles.'
               : activeView === 'drafts'
                 ? 'Continúa editando tus solicitudes y preséntalas cuando estén listas.'
+                : activeView === 'profile'
+                  ? 'Consulta y actualiza tus datos personales.'
                 : 'Gestión Integrada de Inspecciones Técnicas de Seguridad en Edificaciones'}
           </p>
         </header>
 
-        {activeView === 'users' && user?.role === Role.ADMIN ? (
+        {activeView === 'profile' ? (
+          <>
+            {profileError && <p role="alert" style={{ color: '#b91c1c' }}>{profileError}</p>}
+            <MyProfile profile={profile} onSaved={saveProfile} />
+          </>
+        ) : activeView === 'users' && user?.role === Role.ADMIN ? (
           <section className="card users-card">
             <div className="users-card-heading">
               <div>
@@ -280,6 +333,11 @@ export const Dashboard: React.FC = () => {
             {usersError && (
               <p className="users-error" role="alert">
                 {usersError}
+              </p>
+            )}
+            {usersNotice && (
+              <p role="status" style={{ color: '#0f766e', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
+                {usersNotice}
               </p>
             )}
 
@@ -358,10 +416,7 @@ export const Dashboard: React.FC = () => {
               </div>
               <button
                 className="btn-primary"
-                onClick={() => {
-                  setSelectedDraft(null);
-                  setIsCreateOpen(true);
-                }}
+                onClick={openNewDraft}
               >
                 + Nuevo borrador
               </button>
@@ -414,8 +469,13 @@ export const Dashboard: React.FC = () => {
                         <button
                           className="request-detail-button"
                           onClick={() => {
-                            setSelectedDraft(draft);
-                            setIsCreateOpen(true);
+                            if (!profileComplete) {
+                              setActiveView('profile');
+                              setProfileError('Completa tu perfil antes de editar la solicitud.');
+                            } else {
+                              setSelectedDraft(draft);
+                              setIsCreateOpen(true);
+                            }
                           }}
                         >
                           Editar
@@ -537,7 +597,16 @@ export const Dashboard: React.FC = () => {
                                 cursor: 'pointer',
                               }}
                             >
-                              Revisar documentos
+                              Emitir dictamen
+                            </button>
+                          )}
+
+                          {user?.role === Role.INSPECTOR && req.status === 'EN_REVISION' && !req.inspectionRespondedAt && (
+                            <button
+                              onClick={() => setSelectedInspectionResultId(req.id)}
+                              style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
+                            >
+                              Registrar resultado
                             </button>
                           )}
 
@@ -573,6 +642,7 @@ export const Dashboard: React.FC = () => {
           key={selectedDraft?.id ?? 'new'}
           isOpen={isCreateOpen}
           draft={selectedDraft}
+          profile={profile}
           onClose={() => {
             setIsCreateOpen(false);
             setSelectedDraft(null);
@@ -586,10 +656,25 @@ export const Dashboard: React.FC = () => {
         onClose={() => setSelectedPaymentId(null)}
         onSuccess={fetchRequests}
       />
-      <ReviewModal
-        requestId={selectedReviewId}
-        isOpen={!!selectedReviewId}
-        onClose={() => setSelectedReviewId(null)}
+      {(() => {
+        const selectedReviewCanApprove = Boolean(
+          requests.find((request) => request.id === selectedReviewId)?.inspectionRespondedAt,
+        );
+        return (
+          <ReviewModal
+            key={`${selectedReviewId ?? 'none'}-${selectedReviewCanApprove}`}
+            requestId={selectedReviewId}
+            canApprove={selectedReviewCanApprove}
+            isOpen={!!selectedReviewId}
+            onClose={() => setSelectedReviewId(null)}
+            onSuccess={fetchRequests}
+          />
+        );
+      })()}
+      <InspectionResultModal
+        requestId={selectedInspectionResultId}
+        isOpen={!!selectedInspectionResultId}
+        onClose={() => setSelectedInspectionResultId(null)}
         onSuccess={fetchRequests}
       />
       <AssignInspectorModal
