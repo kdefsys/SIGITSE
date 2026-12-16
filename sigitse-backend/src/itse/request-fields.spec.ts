@@ -433,6 +433,21 @@ describe('Request fields', () => {
     ).toThrow(BadRequestException);
   });
 
+  it('allows submitting without description while enforcing its maximum length', () => {
+    expect(() =>
+      validateRequestFields({ ...complete, description: '' }, true),
+    ).not.toThrow();
+    expect(() =>
+      validateRequestFields({ ...complete, description: undefined }, true),
+    ).not.toThrow();
+    expect(() =>
+      validateRequestFields(
+        { ...complete, description: 'a'.repeat(2001) },
+        true,
+      ),
+    ).toThrow(BadRequestException);
+  });
+
   it('allows omitting the Annex 2 declaration in drafts and requires it on submission', () => {
     const withoutDeclaration = {
       ...complete,

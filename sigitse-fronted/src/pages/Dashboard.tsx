@@ -190,7 +190,7 @@ export const Dashboard: React.FC = () => {
   const openNewDraft = () => {
     if (!profileComplete) {
       setActiveView('profile');
-      setProfileError('Completa tu perfil antes de crear una solicitud.');
+      setProfileError('Completa tus datos en Mi cuenta antes de crear una solicitud.');
       return;
     }
     setSelectedDraft(null);

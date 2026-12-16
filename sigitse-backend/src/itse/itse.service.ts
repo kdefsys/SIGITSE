@@ -301,7 +301,7 @@ export class ItseService {
           applicationCase: dto.applicationCase,
           establishmentFunctions: dto.establishmentFunctions,
           title: dto.title,
-          description: dto.description,
+          description: dto.description ?? '',
           applicantName: dto.applicantName,
           applicantCondition: dto.applicantCondition,
           applicantAddress: dto.applicantAddress,

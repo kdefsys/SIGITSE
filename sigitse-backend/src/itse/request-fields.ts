@@ -36,6 +36,7 @@ const FIELD_LIMITS = {
 
 type TextField = keyof typeof FIELD_LIMITS;
 const OPTIONAL_FIELDS = new Set<TextField>([
+  'description',
   'applicantPhoneCountry',
   'establishmentRuc',
   'establishmentReference',
