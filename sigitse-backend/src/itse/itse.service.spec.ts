@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
 import { ReviewAction } from './dto/review-itse.dto';
+import { InspectionResult } from './dto/record-inspection-result.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApplicantCondition,
@@ -16,6 +17,28 @@ import {
 } from '@nestjs/common';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
+import { RISK_CRITERIA_BY_FUNCTION } from './risk-declaration';
+
+const validApplicantProfile = {
+  name: 'Maria Example',
+  email: 'maria@example.com',
+  documentType: 'DNI',
+  documentNumber: '12345678',
+  address: 'Av. Prueba 123, Miraflores',
+  phone: '+51999111222',
+  phoneCountry: 'PE',
+};
+
+const validRiskDeclaration = {
+  version: 'ANITSE_20250528_200' as const,
+  criteria: Object.fromEntries(
+    Object.values(RISK_CRITERIA_BY_FUNCTION)
+      .flat()
+      .map((code) => [code, 'NO_CORRESPONDE']),
+  ),
+  additionalFactors: { glpOrFuel: false, boiler: false },
+  declarationAccepted: true,
+};
 
 describe('ItseService', () => {
   let service: ItseService;
@@ -48,6 +71,7 @@ describe('ItseService', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     prismaMock.businessHoliday.findMany.mockResolvedValue([]);
+    prismaMock.user.findUnique.mockResolvedValue(validApplicantProfile);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ItseService,
@@ -94,6 +118,7 @@ describe('ItseService', () => {
       establishmentArea: 85.75,
       establishmentFloorCount: 3,
       establishmentOperatingFloors: 'Sótano, 1, 2',
+      establishmentRiskDeclaration: validRiskDeclaration,
     };
     transactionMock.itseRequest.create.mockResolvedValue({
       id: 12,
@@ -137,14 +162,18 @@ describe('ItseService', () => {
     await service.createDraft({}, 5);
 
     expect(transactionMock.itseRequest.create).toHaveBeenCalledWith({
-      data: {
+      data: expect.objectContaining({
         title: '',
         description: '',
         userId: 5,
         status: 'BORRADOR',
         startedAt: null,
         dueAt: null,
-      },
+        applicantName: validApplicantProfile.name,
+        applicantEmail: validApplicantProfile.email,
+        applicantDocumentType: validApplicantProfile.documentType,
+        applicantDocumentNumber: validApplicantProfile.documentNumber,
+      }),
     });
     expect(prismaMock.businessHoliday.findMany).not.toHaveBeenCalled();
   });
@@ -170,7 +199,10 @@ describe('ItseService', () => {
 
     expect(transactionMock.itseRequest.updateMany).toHaveBeenCalledWith({
       where: { id: 21, userId: 5, status: 'BORRADOR' },
-      data: { title: 'Local editado' },
+      data: expect.objectContaining({
+        title: 'Local editado',
+        applicantName: validApplicantProfile.name,
+      }),
     });
   });
 
@@ -189,6 +221,10 @@ describe('ItseService', () => {
   });
 
   it('requires a valid applicant email before presenting a draft', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      ...validApplicantProfile,
+      email: 'not-an-email',
+    });
     prismaMock.itseRequest.findFirst.mockResolvedValue({
       id: 21,
       applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
@@ -211,6 +247,7 @@ describe('ItseService', () => {
       establishmentArea: 85.75,
       establishmentFloorCount: 3,
       establishmentOperatingFloors: 'Sótano, 1, 2',
+      establishmentRiskDeclaration: validRiskDeclaration,
     });
 
     await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
@@ -243,6 +280,7 @@ describe('ItseService', () => {
         establishmentArea: 85.75,
         establishmentFloorCount: 3,
         establishmentOperatingFloors: 'Sótano, 1, 2',
+        establishmentRiskDeclaration: validRiskDeclaration,
       })
       .mockResolvedValueOnce({
         id: 21,
@@ -525,6 +563,141 @@ describe('ItseService', () => {
       }),
     });
   });
+  it('rejects approval without an assigned inspector or recorded inspection result', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: null,
+    });
+
+    await expect(
+      service.reviewRequest(
+        12,
+        { action: ReviewAction.APROBAR },
+        9,
+        Role.FUNCIONARIO,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(transactionMock.itseRequest.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects reviewing a request that already has a final verdict', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      status: 'APROBADO',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+    });
+
+    await expect(
+      service.reviewRequest(
+        12,
+        { action: ReviewAction.RECHAZAR, observation: 'Fuera de plazo' },
+        9,
+        Role.FUNCIONARIO,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(transactionMock.itseRequest.update).not.toHaveBeenCalled();
+  });
+
+  it('allows approving once the assigned inspector recorded a result', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+    });
+    transactionMock.itseRequest.update.mockResolvedValue({
+      id: 12,
+      status: 'APROBADO',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    const updated = await service.reviewRequest(
+      12,
+      { action: ReviewAction.APROBAR },
+      9,
+      Role.FUNCIONARIO,
+    );
+
+    expect(updated).toEqual({ id: 12, status: 'APROBADO' });
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { status: ReviewAction.APROBAR },
+      }),
+    );
+  });
+
+  it('records an inspection result and history entry for the assigned inspector', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      id: 12,
+      status: 'EN_REVISION',
+    });
+    transactionMock.itseRequest.update.mockResolvedValue({
+      id: 12,
+      inspectionResult: InspectionResult.CONFORME,
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    await service.recordInspectionResult(
+      12,
+      {
+        result: InspectionResult.CONFORME,
+        observation: '  Cumple con señalización y extintores.  ',
+      },
+      8,
+      Role.INSPECTOR,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 12 },
+      data: {
+        inspectionResult: InspectionResult.CONFORME,
+        inspectionObservation: 'Cumple con señalización y extintores.',
+        inspectionRespondedAt: expect.any(Date),
+      },
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        requestId: 12,
+        actorId: 8,
+        action: 'RESULTADO_INSPECCION_REGISTRADO',
+      }),
+    });
+  });
+
+  it('enforces role, assignment, and status when recording inspection results', async () => {
+    await expect(
+      service.recordInspectionResult(
+        12,
+        { result: InspectionResult.CONFORME, observation: 'Ok' },
+        9,
+        Role.FUNCIONARIO,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.recordInspectionResult(
+        12,
+        { result: InspectionResult.CONFORME, observation: 'Ok' },
+        8,
+        Role.INSPECTOR,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 12,
+      status: 'PENDIENTE',
+    });
+    await expect(
+      service.recordInspectionResult(
+        12,
+        { result: InspectionResult.CON_OBSERVACIONES, observation: 'Pendiente' },
+        8,
+        Role.INSPECTOR,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('denies the administrator access to expedientes', async () => {
     await expect(service.findAll(1, Role.ADMIN)).rejects.toBeInstanceOf(
       ForbiddenException,

@@ -32,22 +32,41 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
   const users = [];
   let caseId;
   try {
+    const { RISK_CRITERIA_BY_FUNCTION } = require('../dist/itse/risk-declaration');
+    const validRiskDeclaration = {
+      version: 'ANITSE_20250528_200',
+      criteria: Object.fromEntries(
+        Object.values(RISK_CRITERIA_BY_FUNCTION)
+          .flat()
+          .map((code) => [code, 'NO_CORRESPONDE']),
+      ),
+      additionalFactors: { glpOrFuel: false, boiler: false },
+      declarationAccepted: true,
+    };
+
     const password = 'isolated-test-password';
     const hash = await bcrypt.hash(password, 4);
-    for (const role of [
+    const roles = [
       'ADMINISTRADO',
       'INSPECTOR',
       'ADMIN',
       'ADMINISTRADO',
       'ADMINISTRADO',
-    ]) {
+    ];
+    for (let index = 0; index < roles.length; index += 1) {
+      const role = roles[index];
       users.push(
         await db.user.create({
           data: {
             email: `review-${crypto.randomUUID()}@example.test`,
-            name: role,
+            name: index === 0 ? 'Initial Applicant' : role,
             role,
             password: hash,
+            documentType: 'DNI',
+            documentNumber: `8765432${index}`,
+            address: 'Av. Prueba 123, Miraflores',
+            phone: '+51999222333',
+            phoneCountry: 'PE',
           },
         }),
       );
@@ -73,6 +92,9 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .send({ role: 'FUNCIONARIO' })
       .expect(200);
     await api.get('/admin/users').auth(admin, { type: 'bearer' }).expect(200);
+    for (const token of [admin, funcionario, inspector, owner]) {
+      await api.get('/users/me').auth(token, { type: 'bearer' }).expect(200);
+    }
     for (const token of [funcionario, inspector, owner]) {
       await api.get('/admin/users').auth(token, { type: 'bearer' }).expect(403);
       await api
@@ -102,14 +124,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       establishmentFunctions: ['COMERCIO', 'ALMACEN'],
       title: 'Regression test',
       description: 'Synthetic data only',
-      applicantName: 'Initial Applicant',
       applicantCondition: 'PROPIETARIO',
-      applicantAddress: 'Av. Prueba 123, Miraflores',
-      applicantDocumentType: 'DNI',
-      applicantDocumentNumber: '87654321',
-      applicantEmail: 'initial@example.test',
-      applicantPhone: '+51999222333',
-      applicantPhoneCountry: 'PE',
       establishmentBusinessName: 'Titular inicial',
       establishmentRuc: '00123456789',
       establishmentAddress: 'Av. Initial 456',
@@ -121,6 +136,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       establishmentArea: 85.75,
       establishmentFloorCount: 3,
       establishmentOperatingFloors: 'Sótano, 1, 2',
+      establishmentRiskDeclaration: validRiskDeclaration,
     };
     const created = await api
       .post('/itse/drafts')
@@ -137,6 +153,9 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     for (const [field, value] of Object.entries(draftData)) {
       assert.deepEqual(reloaded.body[field], value, `First save must retain ${field}`);
     }
+    assert.equal(reloaded.body.applicantName, 'Initial Applicant');
+    assert.equal(reloaded.body.applicantDocumentType, 'DNI');
+    assert.equal(reloaded.body.applicantDocumentNumber, '87654320');
     const drafts = await api
       .get('/itse/drafts')
       .auth(owner, { type: 'bearer' })
@@ -180,18 +199,16 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicationCase: draftData.applicationCase, establishmentFunctions: draftData.establishmentFunctions }).expect(200);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
-      .send({ applicantCondition: null, applicantAddress: '' }).expect(200);
+      .send({ applicantCondition: null }).expect(200);
     const incompleteApplicant = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
     assert.equal(incompleteApplicant.body.applicantCondition, null);
-    assert.equal(incompleteApplicant.body.applicantAddress, '');
     const rejectedApplicant = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
     assert.ok(rejectedApplicant.body.errors.applicantCondition);
-    assert.ok(rejectedApplicant.body.errors.applicantAddress);
-    for (const invalid of [{ applicantCondition: 'OTRO' }, { applicantCondition: 7 }, { applicantAddress: 123 }]) {
+    for (const invalid of [{ applicantCondition: 'OTRO' }, { applicantCondition: 7 }]) {
       await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
     }
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
-      .send({ applicantCondition: draftData.applicantCondition, applicantAddress: draftData.applicantAddress }).expect(200);
+      .send({ applicantCondition: draftData.applicantCondition }).expect(200);
     await api
       .patch(`/itse/${caseId}/draft`)
       .auth(owner, { type: 'bearer' })
@@ -213,34 +230,33 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     }
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ establishmentArea: draftData.establishmentArea, establishmentFloorCount: draftData.establishmentFloorCount }).expect(200);
-    await api
-      .patch(`/itse/${caseId}/draft`)
-      .auth(owner, { type: 'bearer' })
-      .send({ applicantPhone: '', applicantPhoneCountry: 'CA' })
-      .expect(200);
-    const incompletePhone = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
-    assert.equal(incompletePhone.body.applicantPhone, '');
-    assert.equal(incompletePhone.body.applicantPhoneCountry, 'CA');
-    await api
-      .patch(`/itse/${caseId}/draft`)
-      .auth(owner, { type: 'bearer' })
-      .send({ applicantPhone: '2025550123', applicantPhoneCountry: 'US' })
-      .expect(200);
-    const internationalPhone = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
-    assert.equal(internationalPhone.body.applicantPhone, '+12025550123');
-    assert.equal(internationalPhone.body.applicantPhoneCountry, 'US');
     for (const invalid of [
-      { applicantDocumentType: 'RUC' },
-      { applicantDocumentNumber: '123' },
-      { applicantPhone: 'invalid' },
-      { applicantPhone: '+12025550123', applicantPhoneCountry: 'PE' },
-      { applicantPhoneCountry: 'ZZ' },
+      { documentType: 'RUC', documentNumber: '87654320', name: 'A', address: 'Av. 1', phone: '+51999222333', phoneCountry: 'PE' },
+      { documentType: 'DNI', documentNumber: '123', name: 'A', address: 'Av. 1', phone: '+51999222333', phoneCountry: 'PE' },
+      { documentType: 'DNI', documentNumber: '87654320', name: 'A', address: 'Av. 1', phone: 'invalid', phoneCountry: 'PE' },
+      { documentType: 'DNI', documentNumber: '87654320', name: 'A', address: 'Av. 1', phone: '+12025550123', phoneCountry: 'PE' },
+      { documentType: 'DNI', documentNumber: '87654320', name: 'A', address: 'Av. 1', phone: '+51999222333', phoneCountry: 'ZZ' },
+    ]) {
+      await api.patch('/users/me').auth(owner, { type: 'bearer' }).send(invalid).expect(400);
+    }
+    await api
+      .patch('/users/me')
+      .auth(owner, { type: 'bearer' })
+      .send({
+        name: '  Synthetic Applicant  ',
+        documentType: ' dni ',
+        documentNumber: ' 00123456 ',
+        address: '  Av. Ejemplo 45, Miraflores  ',
+        phone: ' +51 (999) 111-222 ',
+        phoneCountry: 'PE',
+      })
+      .expect(200);
+    for (const invalid of [
       { establishmentDistrict: 'Miraflores' },
       { establishmentBusinessName: '   ' },
       { establishmentRuc: '123' },
       { establishmentRuc: '1234567890A' },
       { establishmentActivity: '   ' },
-      { applicantAddress: '   ' },
       { establishmentOpeningHours: '   ' },
       { establishmentArea: 0 },
       { establishmentArea: -1 },
@@ -275,13 +291,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .send({
         applicationCase: 'MODIFICACION_AMPLIACION',
         establishmentFunctions: ['EDUCACION', 'OFICINAS_ADMINISTRATIVAS'],
-        applicantName: '  Synthetic Applicant  ',
         applicantCondition: 'REPRESENTANTE_LEGAL',
-        applicantAddress: '  Av. Ejemplo 45, Miraflores  ',
-        applicantDocumentType: ' dni ',
-        applicantDocumentNumber: ' 00123456 ',
-        applicantEmail: '  SYNTHETIC@EXAMPLE.TEST  ',
-        applicantPhone: ' +51 (999) 111-222 ',
         establishmentBusinessName: '  Titular editado  ',
         establishmentRuc: '',
         establishmentAddress: 'Av. Test 123',
@@ -293,6 +303,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentArea: 123.45,
         establishmentFloorCount: 4,
         establishmentOperatingFloors: ' Semisótano,1, 2 ',
+        establishmentRiskDeclaration: validRiskDeclaration,
       })
       .expect(200);
     await api
@@ -313,7 +324,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     assert.equal(submitted.body.applicantAddress, 'Av. Ejemplo 45, Miraflores');
     assert.equal(submitted.body.applicantDocumentType, 'DNI');
     assert.equal(submitted.body.applicantDocumentNumber, '00123456');
-    assert.equal(submitted.body.applicantEmail, 'synthetic@example.test');
+    assert.equal(submitted.body.applicantEmail, users[0].email);
     assert.equal(submitted.body.applicantPhone, '+51999111222');
     assert.equal(submitted.body.applicantPhoneCountry, 'PE');
     assert.equal(submitted.body.establishmentBusinessName, 'Titular editado');
@@ -371,6 +382,11 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         .expect(403);
     }
     await api
+      .patch(`/itse/${caseId}/review`)
+      .auth(funcionario, { type: 'bearer' })
+      .send({ action: 'APROBADO' })
+      .expect(400);
+    await api
       .patch(`/itse/${caseId}/assign-inspector`)
       .auth(funcionario, { type: 'bearer' })
       .send({ inspectorId: users[1].id })
@@ -378,6 +394,23 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     await api
       .get(`/itse/${caseId}`)
       .auth(inspector, { type: 'bearer' })
+      .expect(200);
+    await api
+      .patch(`/itse/${caseId}/review`)
+      .auth(funcionario, { type: 'bearer' })
+      .send({ action: 'APROBADO' })
+      .expect(400);
+    for (const token of [admin, funcionario, owner]) {
+      await api
+        .patch(`/itse/${caseId}/inspection-result`)
+        .auth(token, { type: 'bearer' })
+        .send({ result: 'CONFORME', observation: 'Forbidden' })
+        .expect(403);
+    }
+    await api
+      .patch(`/itse/${caseId}/inspection-result`)
+      .auth(inspector, { type: 'bearer' })
+      .send({ result: 'CONFORME', observation: 'Inspección conforme en campo' })
       .expect(200);
     await api
       .patch(`/itse/${caseId}/review`)

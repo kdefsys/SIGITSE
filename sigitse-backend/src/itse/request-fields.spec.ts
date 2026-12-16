@@ -3,6 +3,31 @@ import {
   normalizeRequestFields,
   validateRequestFields,
 } from './request-fields';
+import { RISK_CRITERIA_BY_FUNCTION } from './risk-declaration';
+
+function buildRiskDeclaration(overrides?: {
+  criteria?: Record<string, unknown>;
+  additionalFactors?: { glpOrFuel: unknown; boiler: unknown };
+  declarationAccepted?: unknown;
+}) {
+  const criteria = Object.fromEntries(
+    Object.values(RISK_CRITERIA_BY_FUNCTION)
+      .flat()
+      .map((code) => [code, 'NO_CORRESPONDE']),
+  );
+  return {
+    version: 'ANITSE_20250528_200' as const,
+    criteria: { ...criteria, ...overrides?.criteria },
+    additionalFactors: overrides?.additionalFactors ?? {
+      glpOrFuel: false,
+      boiler: false,
+    },
+    declarationAccepted:
+      overrides && 'declarationAccepted' in overrides
+        ? overrides.declarationAccepted
+        : true,
+  };
+}
 
 const complete = {
   applicationCase: 'NO_REQUIERE_LICENCIA',
@@ -25,6 +50,7 @@ const complete = {
   establishmentArea: 85.75,
   establishmentFloorCount: 3,
   establishmentOperatingFloors: 'Sótano, 1, 2',
+  establishmentRiskDeclaration: buildRiskDeclaration(),
 };
 
 describe('Request fields', () => {
@@ -404,6 +430,59 @@ describe('Request fields', () => {
   it('limits draft field lengths too', () => {
     expect(() =>
       validateRequestFields({ description: 'a'.repeat(2001) }, false),
+    ).toThrow(BadRequestException);
+  });
+
+  it('allows omitting the Annex 2 declaration in drafts and requires it on submission', () => {
+    const withoutDeclaration = {
+      ...complete,
+      establishmentRiskDeclaration: undefined,
+    };
+    expect(() => validateRequestFields(withoutDeclaration, false)).not.toThrow();
+    expect(() => validateRequestFields(withoutDeclaration, true)).toThrow(
+      BadRequestException,
+    );
+  });
+
+  it('rejects criteria marked APLICA for functions that were not selected', () => {
+    const invalidDeclaration = buildRiskDeclaration({
+      criteria: { '1.1': 'APLICA' },
+    });
+    expect(() =>
+      validateRequestFields(
+        {
+          ...complete,
+          establishmentFunctions: ['COMERCIO'],
+          establishmentRiskDeclaration: invalidDeclaration,
+        },
+        true,
+      ),
+    ).toThrow(BadRequestException);
+  });
+
+  it('requires boolean additional factors and accepted declaration on submission', () => {
+    expect(() =>
+      validateRequestFields(
+        {
+          ...complete,
+          establishmentRiskDeclaration: buildRiskDeclaration({
+            additionalFactors: { glpOrFuel: null, boiler: false },
+          }),
+        },
+        true,
+      ),
+    ).toThrow(BadRequestException);
+
+    expect(() =>
+      validateRequestFields(
+        {
+          ...complete,
+          establishmentRiskDeclaration: buildRiskDeclaration({
+            declarationAccepted: false,
+          }),
+        },
+        true,
+      ),
     ).toThrow(BadRequestException);
   });
 });
