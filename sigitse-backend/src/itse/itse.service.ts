@@ -40,6 +40,10 @@ import {
   normalizeRequestFields,
   validateRequestFields,
 } from './request-fields';
+import {
+  buildSubmittedSnapshot,
+  formatExpedienteNumber,
+} from './submission-cargo';
 
 @Injectable()
 export class ItseService {
@@ -296,12 +300,18 @@ export class ItseService {
     return this.workflowService.classifyRisk(id, dto, userId, role);
   }
 
-  async submitDraft(id: number, userId: number) {
+  async submitDraft(id: number, userId: number, idempotencyKey?: string) {
+    const normalizedKey = idempotencyKey?.trim() || null;
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId },
       select: {
         status: true,
+        expedienteNumber: true,
+        submittedAt: true,
+        submissionIdempotencyKey: true,
         procedureCode: true,
+        riskLevel: true,
+        riskCriterion: true,
         applicationCase: true,
         establishmentFunctions: true,
         title: true,
@@ -328,12 +338,20 @@ export class ItseService {
         establishmentRiskDeclaration: true,
         documents: {
           where: { documentType: DocumentType.DECLARACION_JURADA },
-          select: { id: true },
+          select: { id: true, originalName: true, size: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
           take: 1,
         },
         payments: {
           where: { status: PaymentStatus.REGISTRADO },
-          select: { id: true, procedureCode: true, amount: true },
+          select: {
+            id: true,
+            receiptNumber: true,
+            procedureCode: true,
+            amount: true,
+            paymentDate: true,
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
         },
       },
@@ -341,11 +359,25 @@ export class ItseService {
     if (!draft) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
+    if (draft.expedienteNumber) {
+      if (normalizedKey && draft.submissionIdempotencyKey === normalizedKey) {
+        return this.findOne(id, userId, Role.ADMINISTRADO);
+      }
+      throw new ConflictException(
+        `La solicitud ya fue presentada formalmente con el expediente ${draft.expedienteNumber}.`,
+      );
+    }
+
     const {
       status: currentStatus,
       documents: draftDocuments,
       payments: draftPayments,
       procedureCode: draftProcedureCode,
+      riskLevel: draftRiskLevel,
+      riskCriterion: draftRiskCriterion,
+      expedienteNumber: _existingExpediente,
+      submittedAt: _existingSubmittedAt,
+      submissionIdempotencyKey: _existingKey,
       ...draftFields
     } = draft;
     assertStatusTransition(
@@ -386,7 +418,8 @@ export class ItseService {
         'El pago registrado no corresponde al procedimiento clasificado.',
       );
     }
-    if (!draftDocuments?.length) {
+    const swornDoc = draftDocuments?.[0];
+    if (!swornDoc) {
       throw new BadRequestException({
         message:
           'Adjunta la Declaración Jurada (Anexo 4) en PDF antes de presentar la solicitud.',
@@ -397,36 +430,113 @@ export class ItseService {
       });
     }
 
-    const startedAt = new Date();
+    const submittedAt = new Date();
+    const startedAt = submittedAt;
     const dueAt = await this.calculateDueAt(startedAt);
-    await this.prisma.$transaction(async (transaction) => {
-      const result = await transaction.itseRequest.updateMany({
-        where: { id, userId, status: RequestStatus.PENDIENTE_PAGO },
-        data: {
-          ...fields,
-          establishmentRiskDeclaration: asJsonField(
-            fields.establishmentRiskDeclaration,
-          ),
-          status: RequestStatus.PENDIENTE,
-          startedAt,
-          dueAt,
-        },
-      });
-      if (result.count === 0) {
-        throw new NotFoundException('Solicitud no encontrada.');
-      }
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: id,
-        actorId: userId,
-        action: HISTORY_ACTION.REQUEST_SUBMITTED,
-        description:
-          'El administrado presentó formalmente la solicitud con pago simulado y Anexo 4.',
-        fromStatus: RequestStatus.PENDIENTE_PAGO,
-        toStatus: RequestStatus.PENDIENTE,
-      });
+    const expedienteNumber = formatExpedienteNumber(id, submittedAt);
+    const submittedSnapshot = buildSubmittedSnapshot({
+      requestId: id,
+      expedienteNumber,
+      submittedAt,
+      startedAt,
+      dueAt,
+      procedureCode: draftProcedureCode,
+      riskLevel: draftRiskLevel ?? null,
+      riskCriterion: draftRiskCriterion ?? null,
+      applicationCase: fields.applicationCase ?? null,
+      establishmentFunctions: fields.establishmentFunctions ?? [],
+      title: fields.title ?? '',
+      description: fields.description ?? '',
+      applicantName: fields.applicantName ?? null,
+      applicantCondition: fields.applicantCondition ?? null,
+      applicantDocumentType: fields.applicantDocumentType ?? null,
+      applicantDocumentNumber: fields.applicantDocumentNumber ?? null,
+      applicantAddress: fields.applicantAddress ?? null,
+      applicantEmail: fields.applicantEmail ?? null,
+      applicantPhone: fields.applicantPhone ?? null,
+      establishmentBusinessName: fields.establishmentBusinessName ?? null,
+      establishmentRuc: fields.establishmentRuc ?? null,
+      establishmentAddress: fields.establishmentAddress ?? null,
+      establishmentReference: fields.establishmentReference ?? null,
+      establishmentLocality: fields.establishmentLocality ?? null,
+      establishmentDistrict: fields.establishmentDistrict ?? null,
+      establishmentActivity: fields.establishmentActivity ?? null,
+      establishmentOpeningHours: fields.establishmentOpeningHours ?? null,
+      establishmentArea: fields.establishmentArea ?? null,
+      establishmentFloorCount: fields.establishmentFloorCount ?? null,
+      establishmentOperatingFloors: fields.establishmentOperatingFloors ?? null,
+      payment: activePayment.receiptNumber
+        ? {
+            receiptNumber: activePayment.receiptNumber,
+            amount: activePayment.amount,
+            paymentDate: activePayment.paymentDate ?? submittedAt,
+          }
+        : null,
+      swornDeclaration: swornDoc.originalName
+        ? {
+            originalName: swornDoc.originalName,
+            size: swornDoc.size ?? 0,
+            createdAt: swornDoc.createdAt ?? submittedAt,
+          }
+        : null,
     });
 
+    const concurrentWinner = await this.prisma.$transaction(
+      async (transaction) => {
+        const result = await transaction.itseRequest.updateMany({
+          where: { id, userId, status: RequestStatus.PENDIENTE_PAGO },
+          data: {
+            ...fields,
+            establishmentRiskDeclaration: asJsonField(
+              fields.establishmentRiskDeclaration,
+            ),
+            status: RequestStatus.PENDIENTE,
+            startedAt,
+            dueAt,
+            submittedAt,
+            expedienteNumber,
+            submissionIdempotencyKey: normalizedKey,
+            submittedSnapshot: asJsonField(submittedSnapshot),
+          },
+        });
+        if (result.count === 0) {
+          const latest = await transaction.itseRequest.findFirst({
+            where: { id, userId },
+            select: {
+              expedienteNumber: true,
+              submissionIdempotencyKey: true,
+            },
+          });
+          if (
+            latest?.expedienteNumber &&
+            normalizedKey &&
+            latest.submissionIdempotencyKey === normalizedKey
+          ) {
+            return true;
+          }
+          if (latest?.expedienteNumber) {
+            throw new ConflictException(
+              `La solicitud ya fue presentada formalmente con el expediente ${latest.expedienteNumber}.`,
+            );
+          }
+          throw new NotFoundException('Solicitud no encontrada.');
+        }
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId: id,
+          actorId: userId,
+          action: HISTORY_ACTION.REQUEST_SUBMITTED,
+          description: `El administrado presentó formalmente la solicitud (${expedienteNumber}) con comprobante ${activePayment.receiptNumber ?? 'simulado'} y Declaración Jurada Anexo 4.`,
+          fromStatus: RequestStatus.PENDIENTE_PAGO,
+          toStatus: RequestStatus.PENDIENTE,
+        });
+        return false;
+      },
+    );
+
+    if (concurrentWinner) {
+      return this.findOne(id, userId, Role.ADMINISTRADO);
+    }
     return this.findOne(id, userId, Role.ADMINISTRADO);
   }
 
@@ -610,6 +720,10 @@ export class ItseService {
       userId,
       role,
     );
+  }
+
+  getCargoForDownload(requestId: number, userId: number, role: Role) {
+    return this.documentsService.getCargoForDownload(requestId, userId, role);
   }
 
   private async getApplicantProfile(userId: number) {

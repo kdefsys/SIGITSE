@@ -18,6 +18,12 @@ import {
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { removeUploadedFile, validatePdfFile } from './pdf-validation';
+import {
+  buildCargoPdf,
+  buildFallbackSnapshotFromRequest,
+  parseSubmittedSnapshot,
+} from './submission-cargo';
+import { itseRequestResponseInclude } from './dto/itse-request-response.dto';
 
 @Injectable()
 export class ItseDocumentsService {
@@ -146,5 +152,45 @@ export class ItseDocumentsService {
       throw new NotFoundException('Documento no encontrado.');
     }
     return document;
+  }
+
+  async getCargoForDownload(
+    requestId: number,
+    userId: number,
+    role: Role,
+  ): Promise<{ filename: string; buffer: Buffer }> {
+    await ensureItseRequestAccess(this.prisma, requestId, userId, role);
+    const request = await this.prisma.itseRequest.findUnique({
+      where: { id: requestId },
+      include: itseRequestResponseInclude,
+    });
+    if (!request) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+
+    const isLegacySubmitted =
+      request.startedAt !== null &&
+      request.status !== RequestStatus.BORRADOR &&
+      request.status !== RequestStatus.POR_CLASIFICAR &&
+      request.status !== RequestStatus.PENDIENTE_PAGO;
+
+    if (
+      request.expedienteNumber === null &&
+      request.submittedAt === null &&
+      !isLegacySubmitted
+    ) {
+      throw new BadRequestException(
+        'El cargo de recepción solo está disponible después de presentar formalmente la solicitud.',
+      );
+    }
+
+    const snapshot =
+      parseSubmittedSnapshot(request.submittedSnapshot) ??
+      buildFallbackSnapshotFromRequest(request);
+    const pdfBytes = await buildCargoPdf(snapshot);
+    return {
+      filename: `cargo-${snapshot.expedienteNumber}.pdf`,
+      buffer: Buffer.from(pdfBytes),
+    };
   }
 }

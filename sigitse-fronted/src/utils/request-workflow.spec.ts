@@ -171,6 +171,7 @@ describe('Operator filtering and counts', () => {
     }),
     makeRequest({
       id: 3,
+      expedienteNumber: 'EXP-2026-000003',
       title: 'Restaurante Mar Azul',
       status: RequestStatus.EN_REVISION,
       inspectionRespondedAt: '2026-12-15T14:00:00.000Z',
@@ -208,6 +209,7 @@ describe('Operator filtering and counts', () => {
     expect(filterOperatorRequests(sample, 'OBSERVADOS', '', '2026-12-16').map((r) => r.id)).toEqual([4]);
     expect(filterOperatorRequests(sample, 'VENCIDOS', '', '2026-12-16').map((r) => r.id)).toEqual([2, 4]);
     expect(filterOperatorRequests(sample, 'ALL', '#3', '2026-12-16').map((r) => r.id)).toEqual([3]);
+    expect(filterOperatorRequests(sample, 'ALL', 'EXP-2026-000003', '2026-12-16').map((r) => r.id)).toEqual([3]);
     expect(filterOperatorRequests(sample, 'ALL', '20111222333', '2026-12-16').map((r) => r.id)).toEqual([1]);
     expect(filterOperatorRequests(sample, 'ALL', 'maría pérez', '2026-12-16')).toHaveLength(5);
   });

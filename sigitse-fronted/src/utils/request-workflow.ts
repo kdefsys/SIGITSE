@@ -256,6 +256,7 @@ export function filterOperatorRequests(
     const haystacks = [
       String(request.id),
       `#${request.id}`,
+      request.expedienteNumber ?? '',
       request.title,
       request.establishmentBusinessName ?? '',
       request.applicantName ?? '',

@@ -161,9 +161,10 @@ export class ItseController {
   @Post(':id/submit')
   submitDraft(
     @Param('id', ParseIntPipe) id: number,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
-    return this.itseService.submitDraft(id, req.user.userId);
+    return this.itseService.submitDraft(id, req.user.userId, idempotencyKey);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -214,6 +215,25 @@ export class ItseController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.findOne(id, req.user.userId, req.user.role);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/cargo/download')
+  async downloadCargo(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const cargo = await this.itseService.getCargoForDownload(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
+    const filename = encodeURIComponent(cargo.filename);
+    return new StreamableFile(cargo.buffer, {
+      type: 'application/pdf',
+      disposition: `attachment; filename*=UTF-8''${filename}`,
+    });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

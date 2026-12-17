@@ -27,6 +27,8 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
   const [annulReason, setAnnulReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [submittedRequest, setSubmittedRequest] = useState<ItseRequest | null>(null);
+  const [submitIdempotencyKey] = useState(() => crypto.randomUUID());
 
   if (!isOpen || !request) return null;
 
@@ -122,9 +124,13 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
         const uploaded = await uploadSwornDeclaration(swornFile);
         if (!uploaded) return;
       }
-      await api.post(`/itse/${request.id}/submit`);
+      const { data } = await api.post<ItseRequest>(
+        `/itse/${request.id}/submit`,
+        {},
+        { headers: { 'Idempotency-Key': submitIdempotencyKey } },
+      );
+      setSubmittedRequest(data);
       await onSuccess();
-      onClose();
     } catch (err: unknown) {
       setError(errorMessage(err, 'No se pudo presentar la solicitud.'));
     } finally {
@@ -132,8 +138,105 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
     }
   };
 
+  const downloadCargo = async () => {
+    const target = submittedRequest ?? request;
+    setBusy('cargo');
+    setError('');
+    try {
+      const { data } = await api.get<Blob>(`/itse/${target.id}/cargo/download`, { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `cargo-${target.expedienteNumber ?? target.id}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'No se pudo descargar el cargo de recepción en PDF.'));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const hasSwornDeclaration = swornDocs.length > 0 || swornFile !== null;
   const isBusy = busy !== null;
+
+  if (submittedRequest) {
+    const formatModalDate = (value: string | null | undefined, withTime = false) => {
+      if (!value) return 'No registrado';
+      return new Intl.DateTimeFormat('es-PE', {
+        dateStyle: 'long',
+        ...(withTime ? { timeStyle: 'short', timeZone: 'America/Lima' } : { timeZone: 'UTC' }),
+      }).format(new Date(value.length === 10 ? `${value}T00:00:00.000Z` : value));
+    };
+
+    return (
+      <Modal
+        isOpen={isOpen}
+        onClose={onClose}
+        size="md"
+        busy={isBusy}
+        title="Solicitud presentada formalmente"
+        subtitle={`Expediente ${submittedRequest.expedienteNumber ?? `#${submittedRequest.id}`} · Solicitud #${submittedRequest.id}`}
+        footer={
+          <>
+            <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={isBusy}>
+              Cerrar
+            </button>
+            <button
+              type="button"
+              className="ds-btn ds-btn-md ds-btn-primary"
+              disabled={isBusy}
+              aria-busy={busy === 'cargo'}
+              onClick={() => void downloadCargo()}
+            >
+              {busy === 'cargo' ? 'Descargando PDF...' : 'Descargar cargo de recepción (PDF)'}
+            </button>
+          </>
+        }
+      >
+        <div className="ds-banner ds-banner-success" role="status">
+          <div>
+            <strong>Recepción registrada</strong>
+            <p style={{ marginTop: '4px', fontSize: 'var(--ds-text-body-sm)' }}>
+              Tu solicitud quedó formalmente presentada bajo el número de expediente{' '}
+              <span className="mono" style={{ fontWeight: 700 }}>
+                {submittedRequest.expedienteNumber ?? `#${submittedRequest.id}`}
+              </span>
+              .
+            </p>
+          </div>
+        </div>
+
+        {error && (
+          <div className="ds-banner ds-banner-danger" role="alert">
+            <AlertCircleIcon size={16} className="ds-banner-icon" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <dl className="ds-kv-grid" style={{ marginBottom: 'var(--ds-space-200)' }}>
+          <div>
+            <dt>N.° de expediente</dt>
+            <dd className="mono">{submittedRequest.expedienteNumber ?? `#${submittedRequest.id}`}</dd>
+          </div>
+          <div>
+            <dt>Fecha y hora de recepción</dt>
+            <dd>{formatModalDate(submittedRequest.submittedAt ?? submittedRequest.startedAt, true)}</dd>
+          </div>
+          <div>
+            <dt>Vencimiento del trámite (9 días hábiles)</dt>
+            <dd>{formatModalDate(submittedRequest.dueAt)}</dd>
+          </div>
+          <div>
+            <dt>Procedimiento</dt>
+            <dd className="mono">{fee ? `${fee.displayCode} · S/ ${fee.amount.toFixed(2)}` : 'Registrado'}</dd>
+          </div>
+        </dl>
+
+        <p style={{ color: 'var(--ds-text-subtlest)', fontSize: 'var(--ds-text-label)' }}>{ACADEMIC_WATERMARK}</p>
+      </Modal>
+    );
+  }
 
   return (
     <Modal

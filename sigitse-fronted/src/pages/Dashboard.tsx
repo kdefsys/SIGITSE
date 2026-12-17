@@ -766,8 +766,8 @@ export const Dashboard: React.FC = () => {
                       <tbody>
                         {requests.map((req) => (
                           <tr key={req.id}>
-                            <td className="mono" style={{ fontWeight: 600 }}>
-                              #{req.id}
+                            <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                              {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
                             </td>
                             <td>
                               <strong style={{ fontWeight: 600 }}>{req.title}</strong>
@@ -823,7 +823,7 @@ export const Dashboard: React.FC = () => {
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                         <div>
                           <span className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', fontWeight: 600 }}>
-                            #{req.id}
+                            {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
                           </span>
                           <h4 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600 }}>{req.title}</h4>
                         </div>
