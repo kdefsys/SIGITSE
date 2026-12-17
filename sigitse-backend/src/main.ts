@@ -19,4 +19,7 @@ async function bootstrap() {
 
   await app.listen(3000);
 }
-bootstrap();
+void bootstrap().catch((error: unknown) => {
+  console.error('No se pudo iniciar SIGITSE backend', error);
+  process.exit(1);
+});

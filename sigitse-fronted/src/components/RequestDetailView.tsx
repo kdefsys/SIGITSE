@@ -1,0 +1,837 @@
+import React, { useEffect, useState } from 'react';
+import { isAxiosError } from 'axios';
+import api from '../api/axios';
+import type { ItseRequest } from '../types';
+import {
+  applicationCaseOptions,
+  establishmentFunctionOptions,
+  itseProcedureLabel,
+  procedureCodeOptions,
+  SIMULATED_PAYMENT_NOTICE,
+} from '../itse-options';
+import { riskCriterionOptions } from '../risk-declaration-options';
+import { inspectionCategoryLabel } from '../inspection-checklist-options';
+import { PROCEDURE_SHORT_CODE, RISK_LABELS } from '../utils/request-workflow';
+import { AlertCircleIcon, ChevronLeftIcon } from './ui/Icons';
+import { RiskBadge, StatusBadge } from './ui/StatusBadge';
+
+type DetailTab = 'resumen' | 'tecnica' | 'pagos' | 'historial';
+
+interface Props {
+  requestId: number;
+  onBack: () => void;
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('es-PE', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  }).format(new Date(value.length === 10 ? `${value}T00:00:00.000Z` : value));
+}
+
+function limaToday() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const value = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value;
+  return `${value('year')}-${value('month')}-${value('day')}`;
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  CLASIFICACION_SOLICITADA: 'Clasificación de riesgo solicitada',
+  RIESGO_CLASIFICADO: 'Nivel de riesgo clasificado (Anexo 3)',
+  DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
+  PAGO_ANULADO: 'Pago simulado anulado',
+  RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
+  SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
+};
+
+function readableAction(action: string) {
+  return (
+    ACTION_LABELS[action] ??
+    action
+      .toLowerCase()
+      .replaceAll('_', ' ')
+      .replace(/^./, (letter) => letter.toUpperCase())
+  );
+}
+
+const APPLICANT_CONDITION_LABELS: Record<string, string> = {
+  PROPIETARIO: 'Propietario',
+  REPRESENTANTE_LEGAL: 'Representante legal',
+  CONDUCTOR_ADMINISTRADOR: 'Conductor / administrador',
+};
+
+const CHECKLIST_STATUS_STYLE: Record<'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA', { label: string; tone: string }> = {
+  CUMPLE: { label: 'Cumple', tone: 'ds-lozenge-success' },
+  NO_CUMPLE: { label: 'No cumple', tone: 'ds-lozenge-danger' },
+  NO_APLICA: { label: 'No aplica', tone: 'ds-lozenge-neutral' },
+};
+
+export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
+  const [request, setRequest] = useState<ItseRequest | null>(null);
+  const [activeTab, setActiveTab] = useState<DetailTab>('resumen');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get<ItseRequest>(`/itse/${requestId}`)
+      .then(({ data }) => {
+        if (active) setRequest(data);
+      })
+      .catch((cause: unknown) => {
+        if (!active) return;
+        const message = isAxiosError<{ message?: string | string[] }>(cause)
+          ? cause.response?.data?.message
+          : undefined;
+        setError(
+          Array.isArray(message)
+            ? message.join('. ')
+            : (message ?? 'No se pudo cargar el detalle del expediente.'),
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [requestId]);
+
+  const downloadDocument = async (documentId: number, filename: string) => {
+    setDownloadingId(documentId);
+    setError('');
+    try {
+      const { data } = await api.get<Blob>(`/itse/${requestId}/documents/${documentId}/download`, {
+        responseType: 'blob',
+      });
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause: unknown) {
+      const message = isAxiosError<{ message?: string | string[] }>(cause)
+        ? cause.response?.data?.message
+        : undefined;
+      setError(
+        Array.isArray(message)
+          ? message.join('. ')
+          : (message ?? 'No se pudo descargar el documento.'),
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const overdue = request !== null && request.dueAt !== null && limaToday() > request.dueAt.slice(0, 10);
+
+  const selectedRiskGroups = request?.establishmentRiskDeclaration
+    ? riskCriterionOptions.filter(({ criteria }) =>
+        criteria.some(([code]) => request.establishmentRiskDeclaration?.criteria[code]),
+      )
+    : [];
+
+  const appliedCriteria = selectedRiskGroups.flatMap(({ function: fn, label, criteria }) =>
+    criteria
+      .filter(([code]) => request?.establishmentRiskDeclaration?.criteria[code] === 'APLICA')
+      .map(([code, text]) => ({ fn, groupLabel: label, code, text })),
+  );
+
+  const notApplicableCriteria = selectedRiskGroups.flatMap(({ label, criteria }) =>
+    criteria
+      .filter(([code]) => request?.establishmentRiskDeclaration?.criteria[code] === 'NO_CORRESPONDE')
+      .map(([code, text]) => ({ groupLabel: label, code, text })),
+  );
+
+  const docsCount = request?.documents?.length ?? 0;
+  const historyCount = request?.history?.length ?? 0;
+
+  return (
+    <div>
+      <button type="button" className="ds-back-btn" onClick={onBack}>
+        <ChevronLeftIcon size={15} />
+        <span>Volver a la lista</span>
+      </button>
+
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="ds-panel">
+          <div className="ds-panel-body">
+            <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando expediente #{requestId}...</p>
+          </div>
+        </div>
+      ) : request ? (
+        <>
+          <section className="ds-panel" aria-labelledby="detail-request-title">
+            <div className="ds-panel-body" style={{ paddingBottom: 'var(--ds-space-250)' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 'var(--ds-space-150)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <span
+                    className="mono"
+                    style={{
+                      display: 'inline-block',
+                      marginBottom: '4px',
+                      fontSize: 'var(--ds-text-body-sm)',
+                      fontWeight: 600,
+                      color: 'var(--ds-text-subtlest)',
+                    }}
+                  >
+                    Expediente ITSE #{request.id}
+                  </span>
+                  <h1
+                    id="detail-request-title"
+                    style={{
+                      fontSize: 'var(--ds-text-heading-lg)',
+                      lineHeight: 'var(--ds-leading-heading-lg)',
+                      fontWeight: 600,
+                      color: 'var(--ds-text)',
+                      letterSpacing: '-0.01em',
+                    }}
+                  >
+                    {request.title || `Expediente #${request.id}`}
+                  </h1>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
+                  <StatusBadge status={request.status} />
+                  {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
+                </div>
+              </div>
+            </div>
+
+            <div className="ds-detail-kpi-strip">
+              <div className="ds-detail-kpi">
+                <span className="ds-detail-kpi-label">Procedimiento y tasa</span>
+                <span className="ds-detail-kpi-value mono">
+                  {request.procedureCode ? PROCEDURE_SHORT_CODE[request.procedureCode] : 'Sin clasificar'}
+                </span>
+              </div>
+              <div className="ds-detail-kpi">
+                <span className="ds-detail-kpi-label">Fecha de inicio</span>
+                <span className="ds-detail-kpi-value">
+                  {request.startedAt ? formatDate(request.startedAt) : 'Aún no presentada'}
+                </span>
+              </div>
+              <div className="ds-detail-kpi">
+                <span className="ds-detail-kpi-label">Vencimiento</span>
+                <span className="ds-detail-kpi-value">
+                  {request.dueAt ? formatDate(request.dueAt) : 'Se calcula al presentar'}
+                </span>
+              </div>
+              <div className="ds-detail-kpi">
+                <span className="ds-detail-kpi-label">Inspector asignado</span>
+                <span className="ds-detail-kpi-value">{request.inspector?.name ?? 'Sin asignar'}</span>
+              </div>
+            </div>
+          </section>
+
+          {overdue && (
+            <div className="ds-banner ds-banner-danger" role="status" style={{ marginTop: 'var(--ds-space-200)', marginBottom: 0 }}>
+              <AlertCircleIcon size={16} className="ds-banner-icon" />
+              <span>El plazo legal de 9 días hábiles venció. El expediente permanece abierto y requiere seguimiento.</span>
+            </div>
+          )}
+
+          <div className="ds-detail-tabs-wrap">
+            <div className="ds-filter-tabs" role="tablist" aria-label="Secciones del expediente">
+              <button
+                id="detail-tab-resumen"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'resumen'}
+                className={`ds-filter-tab ${activeTab === 'resumen' ? 'ds-filter-tab-active' : ''}`}
+                onClick={() => setActiveTab('resumen')}
+              >
+                Resumen
+              </button>
+              <button
+                id="detail-tab-tecnica"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'tecnica'}
+                className={`ds-filter-tab ${activeTab === 'tecnica' ? 'ds-filter-tab-active' : ''}`}
+                onClick={() => setActiveTab('tecnica')}
+              >
+                Evaluación técnica
+              </button>
+              <button
+                id="detail-tab-pagos"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'pagos'}
+                className={`ds-filter-tab ${activeTab === 'pagos' ? 'ds-filter-tab-active' : ''}`}
+                onClick={() => setActiveTab('pagos')}
+              >
+                <span>Pago y documentos</span>
+                <span className="ds-filter-tab-count">{docsCount}</span>
+              </button>
+              <button
+                id="detail-tab-historial"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'historial'}
+                className={`ds-filter-tab ${activeTab === 'historial' ? 'ds-filter-tab-active' : ''}`}
+                onClick={() => setActiveTab('historial')}
+              >
+                <span>Historial</span>
+                <span className="ds-filter-tab-count">{historyCount}</span>
+              </button>
+            </div>
+          </div>
+
+          {activeTab === 'resumen' && (
+            <div className="ds-detail-stack" role="tabpanel" aria-labelledby="detail-tab-resumen">
+              <section className="ds-panel">
+                <div className="ds-panel-header">
+                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    Datos del trámite
+                  </h2>
+                </div>
+                <div className="ds-panel-body">
+                  <dl className="ds-kv-grid">
+                    <div>
+                      <dt>Tipo de ITSE</dt>
+                      <dd>{itseProcedureLabel}</dd>
+                    </div>
+                    <div>
+                      <dt>Supuesto de aplicación</dt>
+                      <dd>
+                        {applicationCaseOptions.find((option) => option.value === request.applicationCase)?.label ??
+                          'No registrado'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Función del establecimiento</dt>
+                      <dd>
+                        {request.establishmentFunctions
+                          ?.map(
+                            (value) =>
+                              establishmentFunctionOptions.find((option) => option.value === value)?.label ?? value,
+                          )
+                          .join(', ') || 'No registrada'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Procedimiento aplicable</dt>
+                      <dd>
+                        {procedureCodeOptions.find((option) => option.value === request.procedureCode)?.label ??
+                          'Pendiente de clasificación'}
+                      </dd>
+                    </div>
+                    {request.description && (
+                      <div className="ds-kv-full">
+                        <dt>Observaciones adicionales</dt>
+                        <dd>{request.description}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </div>
+              </section>
+
+              <section className="ds-panel">
+                <div className="ds-panel-header">
+                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    Establecimiento
+                  </h2>
+                </div>
+                <div className="ds-panel-body">
+                  <dl className="ds-kv-grid">
+                    <div>
+                      <dt>Razón social o titular</dt>
+                      <dd>{request.establishmentBusinessName || 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>RUC</dt>
+                      <dd className="mono">{request.establishmentRuc || 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Giro o actividades</dt>
+                      <dd>{request.establishmentActivity || 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Horario de atención</dt>
+                      <dd>{request.establishmentOpeningHours || 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Área ocupada total</dt>
+                      <dd className="tnum">
+                        {request.establishmentArea == null ? 'No registrada' : `${request.establishmentArea} m²`}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Pisos de la edificación / donde funciona</dt>
+                      <dd className="tnum">
+                        {request.establishmentFloorCount ?? '—'} pisos · Nivel {request.establishmentOperatingFloors || '—'}
+                      </dd>
+                    </div>
+                    <div className="ds-kv-full">
+                      <dt>Dirección del establecimiento</dt>
+                      <dd>
+                        {[
+                          request.establishmentAddress,
+                          request.establishmentReference ? `Ref. ${request.establishmentReference}` : null,
+                          request.establishmentLocality,
+                          request.establishmentDistrict,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || 'No registrada'}
+                      </dd>
+                    </div>
+                  </dl>
+                </div>
+              </section>
+
+              <section className="ds-panel">
+                <div className="ds-panel-header">
+                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    Solicitante
+                  </h2>
+                </div>
+                <div className="ds-panel-body">
+                  <dl className="ds-kv-grid">
+                    <div>
+                      <dt>Nombre del solicitante</dt>
+                      <dd>{request.applicantName ?? 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Condición</dt>
+                      <dd>
+                        {request.applicantCondition
+                          ? APPLICANT_CONDITION_LABELS[request.applicantCondition] ?? request.applicantCondition
+                          : 'No registrada'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Documento de identidad</dt>
+                      <dd className="mono">
+                        {request.applicantDocumentType && request.applicantDocumentNumber
+                          ? `${request.applicantDocumentType} ${request.applicantDocumentNumber}`
+                          : 'No registrado'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Teléfono</dt>
+                      <dd className="mono">{request.applicantPhone ?? 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Correo electrónico</dt>
+                      <dd>{request.applicantEmail ?? 'No registrado'}</dd>
+                    </div>
+                    <div>
+                      <dt>Cuenta propietaria</dt>
+                      <dd>{request.user?.name ?? 'No disponible'}</dd>
+                    </div>
+                    <div className="ds-kv-full">
+                      <dt>Domicilio del solicitante</dt>
+                      <dd>{request.applicantAddress || 'No registrado'}</dd>
+                    </div>
+                  </dl>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'tecnica' && (
+            <div className="ds-detail-stack" role="tabpanel" aria-labelledby="detail-tab-tecnica">
+              {request.riskLevel && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Clasificación del nivel de riesgo (Anexo 3)
+                    </h2>
+                  </div>
+                  <div className="ds-panel-body">
+                    <dl className="ds-kv-grid">
+                      <div>
+                        <dt>Nivel de riesgo</dt>
+                        <dd>{RISK_LABELS[request.riskLevel]}</dd>
+                      </div>
+                      <div>
+                        <dt>Tasa aplicable</dt>
+                        <dd>
+                          {procedureCodeOptions.find((option) => option.value === request.procedureCode)?.label ??
+                            'No aplica (ITSE previa)'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Clasificado por</dt>
+                        <dd>{request.riskClassifiedBy?.name ?? 'Funcionario municipal'}</dd>
+                      </div>
+                      <div>
+                        <dt>Fecha de clasificación</dt>
+                        <dd>{request.riskClassifiedAt ? formatDate(request.riskClassifiedAt) : 'No registrada'}</dd>
+                      </div>
+                      <div className="ds-kv-full">
+                        <dt>Criterio y sustento</dt>
+                        <dd>{request.riskCriterion}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </section>
+              )}
+
+              {request.establishmentRiskDeclaration && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Declaración de características (Anexo 2)
+                    </h2>
+                    <p className="ds-panel-subtitle">
+                      {request.establishmentRiskDeclaration.declarationAccepted
+                        ? `Confirmada por ${request.applicantName ?? 'el solicitante'} (${request.applicantDocumentType ?? ''} ${request.applicantDocumentNumber ?? ''}) el ${request.startedAt ? formatDate(request.startedAt) : 'fecha no registrada'}.`
+                        : 'Declaración pendiente de confirmación.'}
+                    </p>
+                  </div>
+                  <div className="ds-panel-body">
+                    <dl className="ds-kv-grid" style={{ marginBottom: 'var(--ds-space-200)' }}>
+                      <div>
+                        <dt>Tanque de GLP o combustible sobre los umbrales</dt>
+                        <dd>
+                          {request.establishmentRiskDeclaration.additionalFactors.glpOrFuel == null
+                            ? 'Sin respuesta'
+                            : request.establishmentRiskDeclaration.additionalFactors.glpOrFuel
+                              ? 'Sí'
+                              : 'No'}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Uso de caldero</dt>
+                        <dd>
+                          {request.establishmentRiskDeclaration.additionalFactors.boiler == null
+                            ? 'Sin respuesta'
+                            : request.establishmentRiskDeclaration.additionalFactors.boiler
+                              ? 'Sí'
+                              : 'No'}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    {appliedCriteria.length > 0 ? (
+                      <div>
+                        <strong style={{ display: 'block', marginBottom: '8px', fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text)' }}>
+                          Criterios marcados como «Aplica» ({appliedCriteria.length})
+                        </strong>
+                        <ul className="ds-doc-list">
+                          {appliedCriteria.map((item) => (
+                            <li key={item.code} className="ds-doc-item">
+                              <div className="ds-doc-meta">
+                                <strong>
+                                  <span className="mono">{item.code}</span> · {item.text}
+                                </strong>
+                                <span>{item.groupLabel}</span>
+                              </div>
+                              <span className="ds-lozenge ds-lozenge-info">Aplica</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
+                        Ningún criterio específico del Anexo 2 fue marcado como «Aplica».
+                      </p>
+                    )}
+
+                    {notApplicableCriteria.length > 0 && (
+                      <details className="ds-details-collapse">
+                        <summary>Ver {notApplicableCriteria.length} criterios marcados como «No corresponde»</summary>
+                        <div className="ds-details-collapse-body">
+                          <ul className="ds-doc-list">
+                            {notApplicableCriteria.map((item) => (
+                              <li key={item.code} className="ds-doc-item">
+                                <div className="ds-doc-meta">
+                                  <span>
+                                    <strong className="mono">{item.code}</strong> · {item.text}
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </details>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {request.inspectionRespondedAt && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Acta de verificación (Anexo 6a)
+                      </h2>
+                      <p className="ds-panel-subtitle">Registrada el {formatDate(request.inspectionRespondedAt)}</p>
+                    </div>
+                    <span
+                      className={`ds-lozenge ${
+                        request.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
+                      }`}
+                    >
+                      {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
+                    </span>
+                  </div>
+                  <div className="ds-panel-body">
+                    {request.inspectionObservation && (
+                      <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)', marginBottom: 'var(--ds-space-200)' }}>
+                        <strong style={{ color: 'var(--ds-text-subtle)' }}>Comentario técnico:</strong>{' '}
+                        {request.inspectionObservation}
+                      </p>
+                    )}
+                    {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
+                      <ul className="ds-doc-list">
+                        {request.inspectionChecklist.map((item) => {
+                          const meta = CHECKLIST_STATUS_STYLE[item.status];
+                          return (
+                            <li key={item.code} className="ds-doc-item">
+                              <div className="ds-doc-meta">
+                                <strong>{inspectionCategoryLabel(item.code)}</strong>
+                                {item.detail && <span>{item.detail}</span>}
+                              </div>
+                              <span className={`ds-lozenge ${meta.tone}`}>{meta.label}</span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {(request.reviewObservation || (request.reviewCategories && request.reviewCategories.length > 0)) && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Observaciones del dictamen
+                    </h2>
+                  </div>
+                  <div className="ds-panel-body">
+                    {request.reviewCategories && request.reviewCategories.length > 0 && (
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: 'var(--ds-space-150)' }}>
+                        {request.reviewCategories.map((code) => (
+                          <span key={code} className="ds-lozenge ds-lozenge-warning">
+                            {inspectionCategoryLabel(code)}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {request.reviewObservation && (
+                      <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)', whiteSpace: 'pre-wrap' }}>
+                        {request.reviewObservation}
+                      </p>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {request.subsanationSubmittedAt && request.subsanationNote && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Subsanación del administrado
+                    </h2>
+                    <p className="ds-panel-subtitle">Enviada el {formatDate(request.subsanationSubmittedAt)}</p>
+                  </div>
+                  <div className="ds-panel-body">
+                    <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)', whiteSpace: 'pre-wrap' }}>
+                      {request.subsanationNote}
+                    </p>
+                  </div>
+                </section>
+              )}
+
+              {!request.riskLevel &&
+                !request.establishmentRiskDeclaration &&
+                !request.inspectionRespondedAt &&
+                !request.reviewObservation && (
+                  <div className="ds-panel">
+                    <div className="ds-panel-body">
+                      <p style={{ color: 'var(--ds-text-subtle)' }}>
+                        Aún no hay evaluaciones técnicas registradas para este expediente.
+                      </p>
+                    </div>
+                  </div>
+                )}
+            </div>
+          )}
+
+          {activeTab === 'pagos' && (
+            <div className="ds-detail-stack" role="tabpanel" aria-labelledby="detail-tab-pagos">
+              <section className="ds-panel">
+                <div className="ds-panel-header">
+                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    Pago por derecho de trámite (simulado)
+                  </h2>
+                  <p className="ds-panel-subtitle">{SIMULATED_PAYMENT_NOTICE}</p>
+                </div>
+                <div className="ds-panel-body">
+                  {request.payment ? (
+                    <dl className="ds-kv-grid">
+                      <div>
+                        <dt>Comprobante</dt>
+                        <dd className="mono">{request.payment.receiptNumber}</dd>
+                      </div>
+                      <div>
+                        <dt>Tasa aplicada</dt>
+                        <dd className="tnum">S/ {request.payment.amount.toFixed(2)}</dd>
+                      </div>
+                      <div>
+                        <dt>Fecha de pago</dt>
+                        <dd>{formatDate(request.payment.paymentDate)}</dd>
+                      </div>
+                      <div>
+                        <dt>Estado</dt>
+                        <dd>
+                          <span className="ds-lozenge ds-lozenge-success">Registrado</span>
+                        </dd>
+                      </div>
+                    </dl>
+                  ) : (
+                    <p style={{ color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-body)' }}>
+                      No hay pago vigente registrado.
+                    </p>
+                  )}
+
+                  {request.payments?.filter((item) => item.status === 'ANULADO').length ? (
+                    <details className="ds-details-collapse">
+                      <summary>
+                        Ver pagos anulados ({request.payments.filter((item) => item.status === 'ANULADO').length})
+                      </summary>
+                      <div className="ds-details-collapse-body">
+                        <ul className="ds-doc-list">
+                          {request.payments
+                            .filter((item) => item.status === 'ANULADO')
+                            .map((item) => (
+                              <li key={item.id} className="ds-doc-item">
+                                <div className="ds-doc-meta">
+                                  <strong className="mono">
+                                    {item.receiptNumber} · S/ {item.amount.toFixed(2)}
+                                  </strong>
+                                  <span>
+                                    Anulado {item.annulledAt ? formatDate(item.annulledAt) : ''} · Motivo:{' '}
+                                    {item.annulmentReason}
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    </details>
+                  ) : null}
+                </div>
+              </section>
+
+              <section className="ds-panel">
+                <div className="ds-panel-header">
+                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    Documentos ({docsCount})
+                  </h2>
+                </div>
+                <div className="ds-panel-body">
+                  {request.documents?.length ? (
+                    <ul className="ds-doc-list">
+                      {request.documents.map((item) => (
+                        <li key={item.id} className="ds-doc-item">
+                          <div className="ds-doc-meta">
+                            <strong>{item.originalName}</strong>
+                            <span>
+                              {item.documentType === 'DECLARACION_JURADA'
+                                ? 'Declaración Jurada (Anexo 4)'
+                                : 'Documento adjunto'}{' '}
+                              · {formatDate(item.createdAt)} · {(item.size / 1024).toFixed(1)} KB
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
+                            disabled={downloadingId !== null}
+                            onClick={() => void downloadDocument(item.id, item.originalName)}
+                          >
+                            {downloadingId === item.id ? 'Descargando...' : 'Descargar'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p style={{ color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-body)' }}>
+                      No hay documentos adjuntos.
+                    </p>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {activeTab === 'historial' && (
+            <section className="ds-panel" role="tabpanel" aria-labelledby="detail-tab-historial">
+              <div className="ds-panel-header">
+                <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                  Historial del expediente ({historyCount})
+                </h2>
+              </div>
+              <div className="ds-panel-body">
+                {request.history?.length ? (
+                  <ol className="ds-history-list">
+                    {request.history.map((entry) => (
+                      <li key={entry.id} className="ds-history-item">
+                        <span className="ds-history-dot" aria-hidden="true" />
+                        <div className="ds-history-body">
+                          <strong>{readableAction(entry.action)}</strong>
+                          <p>{entry.description}</p>
+                          <span>
+                            {new Intl.DateTimeFormat('es-PE', {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                              timeZone: 'America/Lima',
+                            }).format(new Date(entry.createdAt))}
+                            {entry.actor?.name ? ` · ${entry.actor.name}` : ''}
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p style={{ color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-body)' }}>
+                    No hay movimientos registrados.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+};

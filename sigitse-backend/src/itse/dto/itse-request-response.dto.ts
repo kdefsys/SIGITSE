@@ -3,19 +3,33 @@ import {
   DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
+  PaymentStatus,
   Prisma,
+  RiskLevel,
 } from '@prisma/client';
+import {
+  evaluateRiskMatrix,
+  type RiskMatrixAssessment,
+} from '../risk-matrix';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
   inspector: { select: { id: true, name: true, email: true } },
-  payment: {
+  riskClassifiedBy: { select: { id: true, name: true, email: true } },
+  payments: {
     select: {
       id: true,
       receiptNumber: true,
       amount: true,
+      procedureCode: true,
+      status: true,
       paymentDate: true,
+      annulledAt: true,
+      annulmentReason: true,
+      createdAt: true,
     },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
   documents: {
     select: {
@@ -57,7 +71,12 @@ export interface ItseRequestPaymentDto {
   id: number;
   receiptNumber: string;
   amount: number;
+  procedureCode: ItseProcedureCode | null;
+  status: PaymentStatus;
   paymentDate: Date;
+  annulledAt: Date | null;
+  annulmentReason: string | null;
+  createdAt: Date;
 }
 
 export interface ItseRequestHistoryDto {
@@ -71,6 +90,11 @@ export interface ItseRequestHistoryDto {
 }
 
 export interface ItseRequestResponseDto {
+  procedureCode: ItseProcedureCode | null;
+  riskLevel: RiskLevel | null;
+  riskCriterion: string | null;
+  riskClassifiedAt: Date | null;
+  riskClassifiedBy: ItseRequestPersonDto | null;
   applicationCase: ItseApplicationCase | null;
   establishmentFunctions: EstablishmentFunction[];
   id: number;
@@ -101,13 +125,20 @@ export interface ItseRequestResponseDto {
   establishmentFloorCount: number | null;
   establishmentOperatingFloors: string | null;
   establishmentRiskDeclaration: Prisma.JsonValue | null;
+  riskAssessment: RiskMatrixAssessment | null;
   inspectionResult: ItseRequestResponseRecord['inspectionResult'];
   inspectionObservation: string | null;
   inspectionRespondedAt: Date | null;
+  inspectionChecklist: Prisma.JsonValue | null;
+  reviewObservation: string | null;
+  reviewCategories: string[];
+  subsanationNote: string | null;
+  subsanationSubmittedAt: Date | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
   payment: ItseRequestPaymentDto | null;
+  payments: ItseRequestPaymentDto[];
   documents: ItseRequestDocumentDto[];
   history: ItseRequestHistoryDto[];
 }
@@ -115,7 +146,16 @@ export interface ItseRequestResponseDto {
 export function toItseRequestResponseDto(
   request: ItseRequestResponseRecord,
 ): ItseRequestResponseDto {
+  const activePayment =
+    request.payments.find(
+      (item) => item.status === PaymentStatus.REGISTRADO,
+    ) ?? null;
   return {
+    procedureCode: request.procedureCode,
+    riskLevel: request.riskLevel,
+    riskCriterion: request.riskCriterion,
+    riskClassifiedAt: request.riskClassifiedAt,
+    riskClassifiedBy: request.riskClassifiedBy,
     applicationCase: request.applicationCase,
     establishmentFunctions: request.establishmentFunctions,
     id: request.id,
@@ -146,13 +186,20 @@ export function toItseRequestResponseDto(
     establishmentFloorCount: request.establishmentFloorCount,
     establishmentOperatingFloors: request.establishmentOperatingFloors,
     establishmentRiskDeclaration: request.establishmentRiskDeclaration,
+    riskAssessment: evaluateRiskMatrix(request.establishmentRiskDeclaration),
     inspectionResult: request.inspectionResult,
     inspectionObservation: request.inspectionObservation,
     inspectionRespondedAt: request.inspectionRespondedAt,
+    inspectionChecklist: request.inspectionChecklist,
+    reviewObservation: request.reviewObservation,
+    reviewCategories: request.reviewCategories,
+    subsanationNote: request.subsanationNote,
+    subsanationSubmittedAt: request.subsanationSubmittedAt,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,
-    payment: request.payment,
+    payment: activePayment,
+    payments: request.payments,
     documents: request.documents,
     history: request.history,
   };

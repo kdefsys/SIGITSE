@@ -4,6 +4,7 @@ import {
   Controller,
   FileTypeValidator,
   Get,
+  Headers,
   MaxFileSizeValidator,
   ParseFilePipe,
   ParseIntPipe,
@@ -24,15 +25,17 @@ import { randomUUID } from 'crypto';
 import { extname, resolve } from 'path';
 import { ItseService } from './itse.service';
 import { MAX_PDF_SIZE_BYTES } from './pdf-validation';
-import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { AnnulPaymentDto } from './dto/annul-payment.dto';
+import { ClassifyRiskDto } from './dto/classify-risk.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
+import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import type { Request } from 'express';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 
@@ -111,16 +114,6 @@ export class ItseController {
 
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMINISTRADO')
-  @Post()
-  create(
-    @Body() createItseRequestDto: CreateItseRequestDto,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    return this.itseService.create(createItseRequestDto, req.user.userId);
-  }
-
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMINISTRADO')
   @Post('drafts')
   createDraft(@Body() dto: SaveItseDraftDto, @Req() req: AuthenticatedRequest) {
     return this.itseService.createDraft(dto, req.user.userId);
@@ -135,6 +128,32 @@ export class ItseController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.updateDraft(id, req.user.userId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/request-classification')
+  requestClassification(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.requestClassification(id, req.user.userId);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Patch(':id/classify-risk')
+  classifyRisk(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ClassifyRiskDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.classifyRisk(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -222,6 +241,22 @@ export class ItseController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/subsanar')
+  submitSubsanation(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SubsanateRequestDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.submitSubsanation(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('FUNCIONARIO')
   @Patch(':id/review')
   reviewRequest(
@@ -259,6 +294,7 @@ export class ItseController {
   registerPayment(
     @Param('id', ParseIntPipe) itseRequestId: number,
     @Body() dto: CreatePaymentDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.registerPayment(
@@ -266,6 +302,27 @@ export class ItseController {
       dto,
       req.user.userId,
       req.user.role,
+      idempotencyKey,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/payment/:paymentId/annul')
+  annulPayment(
+    @Param('id', ParseIntPipe) itseRequestId: number,
+    @Param('paymentId', ParseIntPipe) paymentId: number,
+    @Body() dto: AnnulPaymentDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.annulPayment(
+      itseRequestId,
+      paymentId,
+      dto,
+      req.user.userId,
+      req.user.role,
+      idempotencyKey,
     );
   }
 

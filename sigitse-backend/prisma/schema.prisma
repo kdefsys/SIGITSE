@@ -8,12 +8,21 @@ datasource db {
 }
 
 enum RequestStatus {
+  BORRADOR
+  POR_CLASIFICAR
+  PENDIENTE_PAGO
   PENDIENTE
   EN_REVISION
   OBSERVADO
   APROBADO
   RECHAZADO
-  BORRADOR
+}
+
+enum RiskLevel {
+  BAJO
+  MEDIO
+  ALTO
+  MUY_ALTO
 }
 
 enum InspectionResult {
@@ -24,6 +33,16 @@ enum InspectionResult {
 enum DocumentType {
   DECLARACION_JURADA
   OTRO
+}
+
+enum ItseProcedureCode {
+  SIG_ITSE_B
+  SIG_ITSE_M
+}
+
+enum PaymentStatus {
+  REGISTRADO
+  ANULADO
 }
 
 enum Role {
@@ -72,6 +91,7 @@ model User {
 
   itseRequests      ItseRequest[]
   inspectorRequests ItseRequest[]        @relation("InspectorRequests")
+  classifiedRequests ItseRequest[]       @relation("RiskClassifier")
   requestHistory    ItseRequestHistory[] @relation("HistoryActor")
 
   @@unique([documentType, documentNumber])
@@ -89,6 +109,12 @@ model ItseRequest {
   startedAt                    DateTime?               @default(now())
   dueAt                        DateTime?               @db.Date
   applicantName                String?
+  procedureCode                ItseProcedureCode?
+  riskLevel                    RiskLevel?
+  riskCriterion                String?
+  riskClassifiedAt             DateTime?
+  riskClassifiedById           Int?
+  riskClassifiedBy             User?                   @relation("RiskClassifier", fields: [riskClassifiedById], references: [id], onDelete: SetNull)
   applicationCase              ItseApplicationCase?
   establishmentFunctions       EstablishmentFunction[] @default([])
   applicantCondition           ApplicantCondition?
@@ -113,8 +139,13 @@ model ItseRequest {
   inspectionResult             InspectionResult?
   inspectionObservation        String?
   inspectionRespondedAt        DateTime?
+  inspectionChecklist          Json?
+  reviewObservation            String?
+  reviewCategories             String[]                @default([])
+  subsanationNote              String?
+  subsanationSubmittedAt       DateTime?
   documents                    Document[]
-  payment                      Payment?
+  payments                     Payment[]
   history                      ItseRequestHistory[]
   inspectorId                  Int?
   inspector                    User?                   @relation("InspectorRequests", fields: [inspectorId], references: [id])
@@ -134,13 +165,23 @@ model Document {
 }
 
 model Payment {
-  id            Int         @id @default(autoincrement())
-  receiptNumber String      @unique
-  amount        Float
-  paymentDate   DateTime    @default(now())
-  itseRequestId Int         @unique
-  itseRequest   ItseRequest @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
-  createdAt     DateTime    @default(now())
+  id                      Int                @id @default(autoincrement())
+  receiptNumber           String             @unique
+  amount                  Float
+  procedureCode           ItseProcedureCode?
+  status                  PaymentStatus      @default(REGISTRADO)
+  paymentDate             DateTime           @default(now())
+  annulledAt              DateTime?
+  annulmentReason         String?
+  idempotencyKey          String?
+  annulmentIdempotencyKey String?
+  itseRequestId           Int
+  itseRequest             ItseRequest        @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  createdAt               DateTime           @default(now())
+
+  @@index([itseRequestId, createdAt])
+  @@unique([itseRequestId, idempotencyKey])
+  @@unique([itseRequestId, annulmentIdempotencyKey])
 }
 
 model ItseRequestHistory {

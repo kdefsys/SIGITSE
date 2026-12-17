@@ -1,14 +1,20 @@
 import { jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
+import { ItseDocumentsService } from './itse-documents.service';
+import { ItsePaymentsService } from './itse-payments.service';
+import { ItseWorkflowService } from './itse-workflow.service';
 import { ReviewAction } from './dto/review-itse.dto';
 import { InspectionResult } from './dto/record-inspection-result.dto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ApplicantCondition,
-  DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
+  ItseProcedureCode,
+  PaymentStatus,
+  Prisma,
+  RiskLevel,
   Role,
 } from '@prisma/client';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
@@ -16,12 +22,15 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { RISK_CRITERIA_BY_FUNCTION } from './risk-declaration';
+import { INSPECTION_CATEGORY_CODES } from './inspection-checklist';
 
 const validApplicantProfile = {
   name: 'Maria Example',
@@ -54,7 +63,10 @@ describe('ItseService', () => {
     },
     itseRequestHistory: { create: jest.fn<() => Promise<unknown>>() },
     document: { create: jest.fn<() => Promise<unknown>>() },
-    payment: { create: jest.fn<() => Promise<unknown>>() },
+    payment: {
+      create: jest.fn<() => Promise<unknown>>(),
+      update: jest.fn<() => Promise<unknown>>(),
+    },
   };
   const prismaMock = {
     itseRequest: {
@@ -64,21 +76,32 @@ describe('ItseService', () => {
     },
     businessHoliday: { findMany: jest.fn<() => Promise<unknown>>() },
     document: { findFirst: jest.fn<() => Promise<unknown>>() },
+    payment: { findFirst: jest.fn<() => Promise<unknown>>() },
     $transaction: jest.fn(
       async (
         callback: (transaction: typeof transactionMock) => Promise<unknown>,
       ) => callback(transactionMock),
     ),
-    user: { findUnique: jest.fn<() => Promise<unknown>>() },
+    user: {
+      findUnique: jest.fn<() => Promise<unknown>>(),
+      findMany: jest.fn<() => Promise<unknown>>(),
+    },
   };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    prismaMock.businessHoliday.findMany.mockReset();
     prismaMock.businessHoliday.findMany.mockResolvedValue([]);
+    prismaMock.user.findUnique.mockReset();
     prismaMock.user.findUnique.mockResolvedValue(validApplicantProfile);
+    prismaMock.payment.findFirst.mockReset();
+    prismaMock.payment.findFirst.mockResolvedValue(null);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ItseService,
+        ItseDocumentsService,
+        ItsePaymentsService,
+        ItseWorkflowService,
         {
           provide: PrismaService,
           useValue: prismaMock,
@@ -98,57 +121,6 @@ describe('ItseService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
-  });
-
-  it('creates a request using the authenticated user ID', async () => {
-    const dto = {
-      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
-      establishmentFunctions: [EstablishmentFunction.COMERCIO],
-      title: 'Request',
-      description: 'Details',
-      applicantName: 'Maria Example',
-      applicantCondition: ApplicantCondition.PROPIETARIO,
-      applicantAddress: 'Av. Prueba 123, Miraflores',
-      applicantDocumentType: 'DNI',
-      applicantDocumentNumber: '12345678',
-      applicantEmail: 'maria@example.com',
-      applicantPhone: '+51999111222',
-      applicantPhoneCountry: 'PE',
-      establishmentBusinessName: 'Comercio de prueba',
-      establishmentAddress: 'Av. Example 123',
-      establishmentDistrict: 'San Miguel',
-      establishmentActivity: 'Venta de abarrotes',
-      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
-      establishmentArea: 85.75,
-      establishmentFloorCount: 3,
-      establishmentOperatingFloors: 'Sótano, 1, 2',
-      establishmentRiskDeclaration: validRiskDeclaration,
-    };
-    transactionMock.itseRequest.create.mockResolvedValue({
-      id: 12,
-      ...dto,
-      userId: 5,
-      status: 'PENDIENTE',
-    });
-    transactionMock.itseRequestHistory.create.mockResolvedValue({});
-
-    await service.create(dto, 5);
-
-    expect(transactionMock.itseRequest.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        ...dto,
-        userId: 5,
-        dueAt: expect.any(Date),
-      }),
-    });
-    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        requestId: 12,
-        actorId: 5,
-        action: 'SOLICITUD_RECIBIDA',
-        toStatus: 'PENDIENTE',
-      }),
-    });
   });
 
   it('creates a draft without starting its deadline', async () => {
@@ -210,27 +182,29 @@ describe('ItseService', () => {
     });
   });
 
-  it('does not allow presenting a draft without required information', async () => {
+  it('does not allow sending a draft for classification without required information', async () => {
     prismaMock.itseRequest.findFirst.mockResolvedValue({
       id: 21,
       title: '   ',
       description: 'Descripción',
     });
 
-    await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
+    await expect(service.requestClassification(21, 5)).rejects.toBeInstanceOf(
       BadRequestException,
     );
     expect(prismaMock.businessHoliday.findMany).not.toHaveBeenCalled();
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('requires a valid applicant email before presenting a draft', async () => {
+  it('requires a valid applicant email before presenting a request', async () => {
     prismaMock.user.findUnique.mockResolvedValueOnce({
       ...validApplicantProfile,
       email: 'not-an-email',
     });
     prismaMock.itseRequest.findFirst.mockResolvedValue({
       id: 21,
+      status: 'PENDIENTE_PAGO',
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
       applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
       establishmentFunctions: [EstablishmentFunction.COMERCIO],
       title: 'Local',
@@ -252,6 +226,8 @@ describe('ItseService', () => {
       establishmentFloorCount: 3,
       establishmentOperatingFloors: 'Sótano, 1, 2',
       establishmentRiskDeclaration: validRiskDeclaration,
+      documents: [{ id: 1 }],
+      payments: [{ id: 1, procedureCode: ItseProcedureCode.SIG_ITSE_B, amount: 104.7 }],
     });
 
     await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
@@ -260,10 +236,12 @@ describe('ItseService', () => {
     expect(prismaMock.businessHoliday.findMany).not.toHaveBeenCalled();
   });
 
-  it('starts the nine-business-day deadline only when presenting a draft', async () => {
+  it('starts the nine-business-day deadline only when submitting after risk classification and payment', async () => {
     prismaMock.itseRequest.findFirst
       .mockResolvedValueOnce({
         id: 21,
+        status: 'PENDIENTE_PAGO',
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
         applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
         establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
@@ -286,9 +264,21 @@ describe('ItseService', () => {
         establishmentOperatingFloors: 'Sótano, 1, 2',
         establishmentRiskDeclaration: validRiskDeclaration,
         documents: [{ id: 1 }],
+        payments: [
+          {
+            id: 1,
+            procedureCode: ItseProcedureCode.SIG_ITSE_B,
+            amount: 104.7,
+          },
+        ],
       })
       .mockResolvedValueOnce({
         id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        riskLevel: RiskLevel.BAJO,
+        riskCriterion: 'Comercio 7.1',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: { id: 9, name: 'Func', email: 'func@example.com' },
         applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
         establishmentFunctions: [EstablishmentFunction.COMERCIO],
         title: 'Local',
@@ -301,7 +291,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -311,7 +301,7 @@ describe('ItseService', () => {
     await service.submitDraft(21, 5);
 
     expect(transactionMock.itseRequest.updateMany).toHaveBeenCalledWith({
-      where: { id: 21, userId: 5, status: 'BORRADOR' },
+      where: { id: 21, userId: 5, status: 'PENDIENTE_PAGO' },
       data: expect.objectContaining({
         status: 'PENDIENTE',
         startedAt: expect.any(Date),
@@ -320,7 +310,7 @@ describe('ItseService', () => {
     });
     expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        fromStatus: 'BORRADOR',
+        fromStatus: 'PENDIENTE_PAGO',
         toStatus: 'PENDIENTE',
         action: 'SOLICITUD_PRESENTADA',
       }),
@@ -379,7 +369,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -415,7 +405,7 @@ describe('ItseService', () => {
         inspectorId: 8,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: { id: 8, name: 'Inspector', email: 'inspector@example.com' },
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -448,7 +438,7 @@ describe('ItseService', () => {
         inspectorId: null,
         user: { id: 5, name: 'Owner', email: 'owner@example.com' },
         inspector: null,
-        payment: null,
+        payments: [],
         documents: [],
         history: [],
       });
@@ -500,7 +490,7 @@ describe('ItseService', () => {
     await expect(
       service.registerPayment(
         12,
-        { receiptNumber: 'receipt-1', amount: 25 },
+        { receiptNumber: 'receipt-1' },
         5,
         Role.ADMINISTRADO,
       ),
@@ -626,7 +616,11 @@ describe('ItseService', () => {
     expect(updated).toEqual({ id: 12, status: 'APROBADO' });
     expect(transactionMock.itseRequest.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { status: ReviewAction.APROBAR },
+        data: {
+          status: ReviewAction.APROBAR,
+          reviewObservation: null,
+          reviewCategories: [],
+        },
       }),
     );
   });
@@ -703,9 +697,11 @@ describe('ItseService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('rejects presenting a draft without an attached Annex 4 sworn declaration', async () => {
+  it('rejects presenting a request without an attached Annex 4 sworn declaration', async () => {
     prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
       id: 21,
+      status: 'PENDIENTE_PAGO',
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
       applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
       establishmentFunctions: [EstablishmentFunction.COMERCIO],
       title: 'Local',
@@ -728,6 +724,7 @@ describe('ItseService', () => {
       establishmentOperatingFloors: 'Sótano, 1, 2',
       establishmentRiskDeclaration: validRiskDeclaration,
       documents: [],
+      payments: [{ id: 1, procedureCode: ItseProcedureCode.SIG_ITSE_B, amount: 104.7 }],
     });
 
     await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
@@ -737,64 +734,311 @@ describe('ItseService', () => {
     expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
-  it('attaches a validated Annex 4 sworn declaration only to an owner draft', async () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'sigitse-dj-'));
-    const filePath = join(tempDir, 'dj.pdf');
-    writeFileSync(filePath, '%PDF-1.4\n');
-    const file = {
-      fieldname: 'file',
-      originalname: 'anexo4-firmado.pdf',
-      encoding: '7bit',
-      mimetype: 'application/pdf',
-      size: 9,
-      destination: tempDir,
-      filename: 'dj.pdf',
-      path: filePath,
-      buffer: Buffer.alloc(0),
-      stream: undefined as never,
-    };
-
-    try {
-      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+  it('sends a valid draft to POR_CLASIFICAR without starting deadline and classifies risk per Anexo 3', async () => {
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
+        title: 'Local',
+        description: '',
+        applicantName: 'Maria Example',
+        applicantCondition: ApplicantCondition.PROPIETARIO,
+        applicantAddress: 'Av. Prueba 123, Miraflores',
+        applicantDocumentType: 'DNI',
+        applicantDocumentNumber: '12345678',
+        applicantEmail: 'maria@example.com',
+        applicantPhone: '+51999111222',
+        applicantPhoneCountry: 'PE',
+        establishmentBusinessName: 'Comercio de prueba',
+        establishmentAddress: 'Av. Example 123',
+        establishmentDistrict: 'San Miguel',
+        establishmentActivity: 'Venta de abarrotes',
+        establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
+        establishmentArea: 85.75,
+        establishmentFloorCount: 3,
+        establishmentOperatingFloors: 'Sótano, 1, 2',
+        establishmentRiskDeclaration: validRiskDeclaration,
+      })
+      .mockResolvedValueOnce({
         id: 21,
-        status: 'BORRADOR',
-      });
-      transactionMock.document.create.mockResolvedValue({
-        id: 99,
-        documentType: DocumentType.DECLARACION_JURADA,
-        originalName: 'anexo4-firmado.pdf',
-        mimeType: 'application/pdf',
-        size: 9,
+        procedureCode: null,
+        riskLevel: null,
+        riskCriterion: null,
+        riskClassifiedAt: null,
+        riskClassifiedBy: null,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
+        title: 'Local',
+        description: '',
+        status: 'POR_CLASIFICAR',
         createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: null,
+        dueAt: null,
+        inspectorId: null,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
       });
-      transactionMock.itseRequestHistory.create.mockResolvedValue({});
+    transactionMock.itseRequest.updateMany.mockResolvedValue({ count: 1 });
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
 
-      const created = await service.attachSwornDeclaration(
+    const queued = await service.requestClassification(21, 5);
+    expect(queued.status).toBe('POR_CLASIFICAR');
+    expect(queued.dueAt).toBeNull();
+
+    // Funcionario classifies MEDIO -> PENDIENTE_PAGO + SIG_ITSE_M
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({ id: 21, status: 'POR_CLASIFICAR' })
+      .mockResolvedValueOnce({
+        id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_M,
+        riskLevel: RiskLevel.MEDIO,
+        riskCriterion: 'Comercio 7.1',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: { id: 9, name: 'Func', email: 'func@example.com' },
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
+        title: 'Local',
+        description: '',
+        status: 'PENDIENTE_PAGO',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: null,
+        dueAt: null,
+        inspectorId: null,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
+      });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({ id: 21 });
+
+    const classified = await service.classifyRisk(
+      21,
+      { riskLevel: RiskLevel.MEDIO, criterion: '  Comercio 7.1  ' },
+      9,
+      Role.FUNCIONARIO,
+    );
+    expect(classified.status).toBe('PENDIENTE_PAGO');
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: expect.objectContaining({
+        riskLevel: RiskLevel.MEDIO,
+        procedureCode: ItseProcedureCode.SIG_ITSE_M,
+        status: 'PENDIENTE_PAGO',
+      }),
+    });
+
+    // ALTO -> RECHAZADO motivado
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({ id: 22, status: 'POR_CLASIFICAR' })
+      .mockResolvedValueOnce({
+        id: 22,
+        procedureCode: null,
+        riskLevel: RiskLevel.ALTO,
+        riskCriterion: 'Más de 3 pisos',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: { id: 9, name: 'Func', email: 'func@example.com' },
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
+        title: 'Local',
+        description: '',
+        status: 'RECHAZADO',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: null,
+        dueAt: null,
+        inspectorId: null,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
+      });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({ id: 22 });
+
+    const rejectedHigh = await service.classifyRisk(
+      22,
+      { riskLevel: RiskLevel.ALTO, criterion: 'Más de 3 pisos' },
+      9,
+      Role.FUNCIONARIO,
+    );
+    expect(rejectedHigh.status).toBe('RECHAZADO');
+  });
+
+  it('registers simulated payment automatically in PENDIENTE_PAGO, handles duplicates, and supports idempotency', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      id: 21,
+      status: 'PENDIENTE_PAGO',
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+    });
+    const createdPayment = {
+      id: 30,
+      receiptNumber: 'SIM-20261216-ABCD1234',
+      amount: 104.7,
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+      status: PaymentStatus.REGISTRADO,
+      paymentDate: new Date('2026-12-16T00:00:00.000Z'),
+      idempotencyKey: 'pay-key-1',
+    };
+    transactionMock.payment.create.mockResolvedValueOnce(createdPayment);
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    const registered = await service.registerPayment(
+      21,
+      {},
+      5,
+      Role.ADMINISTRADO,
+      'pay-key-1',
+    );
+    expect(registered).toEqual(createdPayment);
+    expect(transactionMock.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        receiptNumber: expect.stringMatching(/^SIM-\d{8}-[A-F0-9]{8}$/),
+        amount: 104.7,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        status: PaymentStatus.REGISTRADO,
+        idempotencyKey: 'pay-key-1',
+      }),
+    });
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(createdPayment);
+    const retry = await service.registerPayment(
+      21,
+      {},
+      5,
+      Role.ADMINISTRADO,
+      'pay-key-1',
+    );
+    expect(retry).toEqual(createdPayment);
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(createdPayment);
+    await expect(
+      service.registerPayment(
         21,
-        file,
+        { receiptNumber: 'REC-999' },
         5,
         Role.ADMINISTRADO,
-      );
+        'pay-key-1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
 
-      expect(created.documentType).toBe(DocumentType.DECLARACION_JURADA);
-      expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          requestId: 21,
-          actorId: 5,
-          action: 'DECLARACION_JURADA_ADJUNTADA',
-        }),
-      });
+    prismaMock.payment.findFirst.mockResolvedValueOnce({ id: 30 });
+    await expect(
+      service.registerPayment(
+        21,
+        { receiptNumber: 'REC-101' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
 
-      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
-        id: 21,
-        status: 'PENDIENTE',
-      });
-      await expect(
-        service.attachSwornDeclaration(21, file, 5, Role.ADMINISTRADO),
-      ).rejects.toBeInstanceOf(BadRequestException);
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
-    }
+    prismaMock.payment.findFirst.mockResolvedValue(null);
+    transactionMock.payment.create.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+        code: 'P2002',
+        clientVersion: '5.22.0',
+      }),
+    );
+    await expect(
+      service.registerPayment(
+        21,
+        { receiptNumber: 'REC-DUP' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('annuls a payment in PENDIENTE_PAGO idempotently with reason', async () => {
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Error' },
+        5,
+        Role.ADMINISTRADO,
+        '',
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      id: 21,
+      status: 'PENDIENTE_PAGO',
+    });
+    const active = {
+      id: 30,
+      receiptNumber: 'SIM-20261216-ABCD1234',
+      status: PaymentStatus.REGISTRADO,
+      annulmentIdempotencyKey: null,
+      annulmentReason: null,
+    };
+    const annulled = {
+      ...active,
+      status: PaymentStatus.ANULADO,
+      annulmentReason: 'Reintento de simulación',
+      annulmentIdempotencyKey: 'annul-1',
+    };
+    prismaMock.payment.findFirst.mockResolvedValueOnce(active);
+    transactionMock.payment.update.mockResolvedValueOnce(annulled);
+    transactionMock.itseRequestHistory.create.mockResolvedValue({});
+
+    const res = await service.annulPayment(
+      21,
+      30,
+      { reason: '  Reintento de simulación  ' },
+      5,
+      Role.ADMINISTRADO,
+      'annul-1',
+    );
+    expect(res.status).toBe(PaymentStatus.ANULADO);
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: 'PAGO_ANULADO' }),
+    });
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(annulled);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Reintento de simulación' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-1',
+      ),
+    ).resolves.toEqual(annulled);
+
+    prismaMock.payment.findFirst.mockResolvedValueOnce(annulled);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Otro motivo' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-1',
+      ),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    prismaMock.payment.findFirst.mockResolvedValueOnce(active);
+    await expect(
+      service.annulPayment(
+        21,
+        30,
+        { reason: 'Tarde' },
+        5,
+        Role.ADMINISTRADO,
+        'annul-2',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('denies the administrator access to expedientes', async () => {
@@ -806,5 +1050,290 @@ describe('ItseService', () => {
     );
     expect(prismaMock.itseRequest.findMany).not.toHaveBeenCalled();
     expect(prismaMock.itseRequest.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('rejects attaching sworn declaration while request is still a BORRADOR', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'sigitse-anexo4-'));
+    const tempPdf = join(tempDir, 'anexo4.pdf');
+    writeFileSync(tempPdf, '%PDF-1.4\n');
+    try {
+      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+        id: 21,
+        status: 'BORRADOR',
+      });
+      transactionMock.document.create.mockResolvedValueOnce({ id: 77 });
+      transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+      await expect(
+        service.attachSwornDeclaration(
+          21,
+          {
+            filename: 'anexo4.pdf',
+            originalname: 'anexo4.pdf',
+            mimetype: 'application/pdf',
+            size: 9,
+            path: tempPdf,
+          } as Express.Multer.File,
+          5,
+          Role.ADMINISTRADO,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(transactionMock.document.create).not.toHaveBeenCalled();
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears previous inspection fields when reassigning an inspector on an OBSERVADO request', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 9,
+      name: 'Inspector Uno',
+      role: Role.INSPECTOR,
+    });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      status: 'OBSERVADO',
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 21,
+      inspectorId: 9,
+      status: 'EN_REVISION',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.assignInspector(21, { inspectorId: 9 }, Role.FUNCIONARIO, 2);
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: {
+        inspectorId: 9,
+        status: 'EN_REVISION',
+        inspectionResult: null,
+        inspectionObservation: null,
+        inspectionRespondedAt: null,
+        inspectionChecklist: Prisma.DbNull,
+      },
+    });
+  });
+
+  it('lists inspectors ordered by active EN_REVISION workload ascending then name', async () => {
+    prismaMock.user.findMany.mockResolvedValueOnce([
+      { id: 2, name: 'Ana', _count: { inspectorRequests: 3 } },
+      { id: 3, name: 'Carlos', _count: { inspectorRequests: 1 } },
+      { id: 4, name: 'Beto', _count: { inspectorRequests: 1 } },
+    ]);
+
+    const inspectors = await service.listInspectors();
+
+    expect(prismaMock.user.findMany).toHaveBeenCalledWith({
+      where: { role: Role.INSPECTOR },
+      select: {
+        id: true,
+        name: true,
+        _count: {
+          select: {
+            inspectorRequests: { where: { status: 'EN_REVISION' } },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+    expect(inspectors).toEqual([
+      { id: 4, name: 'Beto', activeAssignments: 1 },
+      { id: 3, name: 'Carlos', activeAssignments: 1 },
+      { id: 2, name: 'Ana', activeAssignments: 3 },
+    ]);
+  });
+
+  it('validates and persists structured Anexo 6a checklist in recordInspectionResult', async () => {
+    const invalidChecklist = INSPECTION_CATEGORY_CODES.map((code) => ({
+      code,
+      status:
+        code === 'INSTALACIONES_ELECTRICAS'
+          ? ('NO_CUMPLE' as const)
+          : ('CUMPLE' as const),
+      detail:
+        code === 'INSTALACIONES_ELECTRICAS'
+          ? 'Falta interruptor diferencial.'
+          : '',
+    }));
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 12,
+      status: 'EN_REVISION',
+    });
+
+    await expect(
+      service.recordInspectionResult(
+        12,
+        {
+          result: InspectionResult.CONFORME,
+          observation: 'Todo ok',
+          checklist: invalidChecklist,
+        },
+        8,
+        Role.INSPECTOR,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 12,
+      status: 'EN_REVISION',
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({ id: 12 });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.recordInspectionResult(
+      12,
+      {
+        result: InspectionResult.CON_OBSERVACIONES,
+        observation: 'Corregir tablero eléctrico',
+        checklist: invalidChecklist,
+      },
+      8,
+      Role.INSPECTOR,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 12 },
+      data: expect.objectContaining({
+        inspectionChecklist: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'INSTALACIONES_ELECTRICAS',
+            status: 'NO_CUMPLE',
+            detail: 'Falta interruptor diferencial.',
+          }),
+        ]),
+      }),
+    });
+  });
+
+  it('persists reviewObservation and reviewCategories when observing or rejecting', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 12,
+      status: 'OBSERVADO',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.reviewRequest(
+      12,
+      {
+        action: ReviewAction.OBSERVAR,
+        observation: 'Instalar señalización y extintor vigente.',
+        observationCategories: [
+          'EVACUACION_SENALIZACION',
+          'PROTECCION_INCENDIOS',
+        ],
+      },
+      9,
+      Role.FUNCIONARIO,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: expect.anything(),
+      data: {
+        status: ReviewAction.OBSERVAR,
+        reviewObservation: 'Instalar señalización y extintor vigente.',
+        reviewCategories: ['EVACUACION_SENALIZACION', 'PROTECCION_INCENDIOS'],
+      },
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        description: expect.stringContaining('Medios de evacuación'),
+      }),
+    });
+  });
+
+  it('allows owning administrado to submit subsanation in OBSERVADO and enforces role/status/note', async () => {
+    await expect(
+      service.submitSubsanation(21, { note: 'Subsanado' }, 9, Role.FUNCIONARIO),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    await expect(
+      service.submitSubsanation(
+        21,
+        { note: 'Subsanado' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'OBSERVADO',
+    });
+    await expect(
+      service.submitSubsanation(21, { note: '   ' }, 5, Role.ADMINISTRADO),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({ id: 21, status: 'OBSERVADO' })
+      .mockResolvedValueOnce({
+        id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        riskLevel: RiskLevel.BAJO,
+        riskCriterion: 'Salud 1.1',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: null,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.SALUD],
+        title: 'Local',
+        description: '',
+        status: 'PENDIENTE',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: new Date(),
+        dueAt: new Date(),
+        inspectorId: 8,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
+        subsanationNote: 'Se instalaron luces de emergencia.',
+        subsanationSubmittedAt: new Date(),
+      });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.submitSubsanation(
+      21,
+      { note: '  Se instalaron luces de emergencia.  ' },
+      5,
+      Role.ADMINISTRADO,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: {
+        status: 'PENDIENTE',
+        subsanationNote: 'Se instalaron luces de emergencia.',
+        subsanationSubmittedAt: expect.any(Date),
+        inspectionResult: null,
+        inspectionObservation: null,
+        inspectionRespondedAt: null,
+        inspectionChecklist: Prisma.DbNull,
+      },
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        requestId: 21,
+        actorId: 5,
+        action: 'SUBSANACION_ENVIADA',
+        fromStatus: 'OBSERVADO',
+        toStatus: 'PENDIENTE',
+      }),
+    });
   });
 });

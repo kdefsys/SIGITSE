@@ -1,6 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseController } from './itse.controller';
 import { ItseService } from './itse.service';
+import { ItseDocumentsService } from './itse-documents.service';
+import { ItsePaymentsService } from './itse-payments.service';
+import { ItseWorkflowService } from './itse-workflow.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 
@@ -12,6 +15,9 @@ describe('ItseController', () => {
       controllers: [ItseController],
       providers: [
         ItseService,
+        ItseDocumentsService,
+        ItsePaymentsService,
+        ItseWorkflowService,
         {
           provide: PrismaService,
           useValue: {}, // Mock del servicio de Prisma para pruebas unitarias

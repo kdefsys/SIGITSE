@@ -13,8 +13,10 @@ export class ItseRequestHistoryObserver implements ItseRequestStatusObserver {
         actorId: event.actorId,
         action: event.action,
         description: event.description,
-        fromStatus: event.fromStatus,
-        toStatus: event.toStatus,
+        ...(event.fromStatus !== undefined
+          ? { fromStatus: event.fromStatus }
+          : {}),
+        ...(event.toStatus !== undefined ? { toStatus: event.toStatus } : {}),
       },
     });
   }

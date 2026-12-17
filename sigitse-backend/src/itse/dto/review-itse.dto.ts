@@ -1,11 +1,16 @@
 import { Transform } from 'class-transformer';
 import {
+  ArrayUnique,
+  IsArray,
   IsEnum,
+  IsIn,
   IsNotEmpty,
+  IsOptional,
   IsString,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
+import { INSPECTION_CATEGORY_CODES } from '../inspection-checklist';
 
 export enum ReviewAction {
   APROBAR = 'APROBADO',
@@ -28,4 +33,10 @@ export class ReviewItseDto {
   @IsNotEmpty()
   @MaxLength(4000)
   observation?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(INSPECTION_CATEGORY_CODES, { each: true })
+  observationCategories?: string[];
 }

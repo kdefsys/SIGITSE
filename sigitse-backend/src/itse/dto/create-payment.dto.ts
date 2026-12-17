@@ -1,10 +1,12 @@
-import { IsNotEmpty, IsNumber, IsString } from 'class-validator';
+import { IsDateString, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreatePaymentDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  receiptNumber: string;
+  @MaxLength(64)
+  receiptNumber?: string;
 
-  @IsNumber()
-  amount: number;
+  @IsOptional()
+  @IsDateString()
+  paymentDate?: string;
 }

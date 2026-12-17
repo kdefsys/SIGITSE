@@ -27,8 +27,20 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/itse').expect(401);
   });
 
-  it('/itse (POST) requires authentication', () => {
-    return request(app.getHttpServer()).post('/itse').send({}).expect(401);
+  it('/itse/drafts (POST) requires authentication', () => {
+    return request(app.getHttpServer()).post('/itse/drafts').send({}).expect(401);
+  });
+
+  it('/itse/drafts (GET) requires authentication', () => {
+    return request(app.getHttpServer()).get('/itse/drafts').expect(401);
+  });
+
+  it('/itse/inspectors (GET) requires authentication', () => {
+    return request(app.getHttpServer()).get('/itse/inspectors').expect(401);
+  });
+
+  it('/admin/users (GET) requires authentication', () => {
+    return request(app.getHttpServer()).get('/admin/users').expect(401);
   });
 
   afterEach(async () => {

@@ -114,7 +114,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .expect(400);
     for (const token of [admin, inspector, funcionario]) {
       await api
-        .post('/itse')
+        .post('/itse/drafts')
         .auth(token, { type: 'bearer' })
         .send({ title: 'Forbidden', description: 'Forbidden' })
         .expect(403);
@@ -195,14 +195,13 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     ]) {
       await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
     }
-    await api.post('/itse').auth(owner, { type: 'bearer' }).send({ ...draftData, procedureType: 'PREVIA' }).expect(400);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicationCase: draftData.applicationCase, establishmentFunctions: draftData.establishmentFunctions }).expect(200);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicantCondition: null }).expect(200);
     const incompleteApplicant = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
     assert.equal(incompleteApplicant.body.applicantCondition, null);
-    const rejectedApplicant = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    const rejectedApplicant = await api.post(`/itse/${caseId}/request-classification`).auth(owner, { type: 'bearer' }).expect(400);
     assert.ok(rejectedApplicant.body.errors.applicantCondition);
     for (const invalid of [{ applicantCondition: 'OTRO' }, { applicantCondition: 7 }]) {
       await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
@@ -218,7 +217,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     assert.equal(incompleteEstablishment.body.establishmentArea, null);
     assert.equal(incompleteEstablishment.body.establishmentFloorCount, null);
     assert.equal(incompleteEstablishment.body.establishmentActivity, draftData.establishmentActivity);
-    const rejectedIncomplete = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    const rejectedIncomplete = await api.post(`/itse/${caseId}/request-classification`).auth(owner, { type: 'bearer' }).expect(400);
     assert.ok(rejectedIncomplete.body.errors.establishmentArea);
     assert.ok(rejectedIncomplete.body.errors.establishmentFloorCount);
     for (const invalid of [
@@ -264,19 +263,13 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       { establishmentOperatingFloors: '1,,2' },
     ]) {
       const field = Object.keys(invalid)[0];
-      const rejected = await api
-        .post('/itse')
-        .auth(owner, { type: 'bearer' })
-        .send({ ...draftData, ...invalid })
-        .expect(400);
-      assert.ok(rejected.body.errors[field]);
       await api
         .patch(`/itse/${caseId}/draft`)
         .auth(owner, { type: 'bearer' })
         .send({ ...draftData, ...invalid })
         .expect(200);
       const failedSubmission = await api
-        .post(`/itse/${caseId}/submit`)
+        .post(`/itse/${caseId}/request-classification`)
         .auth(owner, { type: 'bearer' })
         .expect(400);
       assert.ok(failedSubmission.body.errors[field]);
@@ -317,6 +310,58 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
         establishmentRiskDeclaration: validRiskDeclaration,
       })
       .expect(200);
+    await api
+      .post(`/itse/${caseId}/submit`)
+      .auth(owner, { type: 'bearer' })
+      .expect(409);
+    const forRisk = await api
+      .post(`/itse/${caseId}/request-classification`)
+      .auth(owner, { type: 'bearer' })
+      .expect(201);
+    assert.equal(forRisk.body.status, 'POR_CLASIFICAR');
+    assert.equal(forRisk.body.dueAt, null);
+    for (const token of [admin, inspector, owner]) {
+      await api
+        .patch(`/itse/${caseId}/classify-risk`)
+        .auth(token, { type: 'bearer' })
+        .send({ riskLevel: 'MEDIO', criterion: 'Forbidden' })
+        .expect(403);
+    }
+    const classified = await api
+      .patch(`/itse/${caseId}/classify-risk`)
+      .auth(funcionario, { type: 'bearer' })
+      .send({ riskLevel: 'MEDIO', criterion: 'Edificación educativa hasta 4 pisos' })
+      .expect(200);
+    assert.equal(classified.body.status, 'PENDIENTE_PAGO');
+    assert.equal(classified.body.procedureCode, 'SIG_ITSE_M');
+    const missingPay = await api
+      .post(`/itse/${caseId}/submit`)
+      .auth(owner, { type: 'bearer' })
+      .expect(400);
+    assert.ok(missingPay.body.errors.payment);
+    const pay1 = await api
+      .post(`/itse/${caseId}/payment`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'reg-pay-1')
+      .send({})
+      .expect(201);
+    assert.equal(pay1.body.amount, 125.3);
+    assert.equal(pay1.body.status, 'REGISTRADO');
+    assert.ok(pay1.body.receiptNumber.startsWith('SIM-'));
+    const annulled = await api
+      .post(`/itse/${caseId}/payment/${pay1.body.id}/annul`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'annul-pay-1')
+      .send({ reason: 'Prueba de anulación antes de presentar' })
+      .expect(201);
+    assert.equal(annulled.body.status, 'ANULADO');
+    const pay2 = await api
+      .post(`/itse/${caseId}/payment`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'reg-pay-2')
+      .send({})
+      .expect(201);
+    assert.equal(pay2.body.amount, 125.3);
     const missingDj = await api
       .post(`/itse/${caseId}/submit`)
       .auth(owner, { type: 'bearer' })
@@ -347,6 +392,17 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .post(`/itse/${caseId}/submit`)
       .auth(owner, { type: 'bearer' })
       .expect(201);
+    const afterSubmit = await api
+      .get(`/itse/${caseId}`)
+      .auth(owner, { type: 'bearer' })
+      .expect(200);
+    assert.equal(afterSubmit.body.payments.length, 2);
+    await api
+      .post(`/itse/${caseId}/payment/${pay2.body.id}/annul`)
+      .auth(owner, { type: 'bearer' })
+      .set('Idempotency-Key', 'annul-after-submit')
+      .send({ reason: 'No permitido' })
+      .expect(409);
     const submitted = await api
       .get(`/itse/${caseId}`)
       .auth(owner, { type: 'bearer' })
@@ -400,7 +456,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       await api
         .post(`/itse/${caseId}/payment`)
         .auth(token, { type: 'bearer' })
-        .send({ receiptNumber: 'forbidden', amount: 1 })
+        .send({ receiptNumber: 'forbidden' })
         .expect(403);
       await api
         .post(`/itse/${caseId}/upload`)

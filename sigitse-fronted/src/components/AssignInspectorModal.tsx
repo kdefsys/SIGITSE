@@ -1,19 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
+import type { InspectorOption } from '../types';
+import { AlertCircleIcon } from './ui/Icons';
+import { Modal } from './ui/Modal';
 
 interface Props {
   requestId: number | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (notice?: string) => void | Promise<void>;
 }
 
 export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuccess }) => {
   const [inspectorId, setInspectorId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [inspectors, setInspectors] = useState<Array<{ id: number; name: string }>>([]);
+  const [inspectors, setInspectors] = useState<InspectorOption[]>([]);
   const [loadingInspectors, setLoadingInspectors] = useState(false);
 
   useEffect(() => {
@@ -24,16 +27,23 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
       setError('');
       setInspectorId('');
       try {
-        const response = await api.get<Array<{ id: number; name: string }>>('/itse/inspectors');
-        if (active) setInspectors(response.data);
+        const response = await api.get<InspectorOption[]>('/itse/inspectors');
+        if (active) {
+          setInspectors(response.data);
+          if (response.data.length > 0) {
+            setInspectorId(String(response.data[0].id));
+          }
+        }
       } catch (err: unknown) {
-        if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores'));
+        if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores.'));
       } finally {
         if (active) setLoadingInspectors(false);
       }
     };
     void load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   if (!isOpen || !requestId) return null;
@@ -45,54 +55,83 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
 
     try {
       await api.patch(`/itse/${requestId}/assign-inspector`, {
-        inspectorId: parseInt(inspectorId, 10),
+        inspectorId: Number.parseInt(inspectorId, 10),
       });
 
-      onSuccess();
+      const chosen = inspectors.find((item) => String(item.id) === inspectorId);
+      await onSuccess(
+        chosen
+          ? `Inspector ${chosen.name} asignado al expediente #${requestId}.`
+          : `Inspector asignado al expediente #${requestId}.`,
+      );
       onClose();
     } catch (err: unknown) {
-      setError(errorMessage(err, 'Error al asignar el inspector'));
+      setError(errorMessage(err, 'Error al asignar el inspector.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={overlayStyle}>
-      <div className="card" style={{ width: '400px', background: '#fff' }}>
-        <h3 style={{ marginBottom: '1rem' }}>👨‍🚒 Asignar Inspector a Expediente #{requestId}</h3>
-        {error && <p style={{ color: 'red', fontSize: '0.85rem' }}>{error}</p>}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      busy={loading}
+      title={`Asignar inspector · Expediente #${requestId}`}
+      subtitle="Selecciona al inspector técnico disponible para realizar la diligencia en campo."
+      footer={
+        <>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="assign-inspector-form"
+            disabled={loading || loadingInspectors || !inspectorId}
+            className="ds-btn ds-btn-md ds-btn-primary"
+            aria-busy={loading}
+          >
+            {loading ? 'Asignando...' : 'Confirmar asignación'}
+          </button>
+        </>
+      }
+    >
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '1.5rem' }}>
-            <label htmlFor="assigned-inspector" style={labelStyle}>Inspector</label>
-            <select id="assigned-inspector" required value={inspectorId}
-              onChange={(e) => setInspectorId(e.target.value)} style={inputStyle}
-              disabled={loadingInspectors || loading}>
-              <option value="">{loadingInspectors ? 'Cargando...' : 'Selecciona un inspector'}</option>
-              {inspectors.map((inspector) => <option key={inspector.id} value={inspector.id}>{inspector.name}</option>)}
-            </select>
-            {!loadingInspectors && inspectors.length === 0 && <p>No hay inspectores registrados.</p>}
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={btnSecondaryStyle}>
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading || loadingInspectors || !inspectorId} className="btn-primary">
-              {loading ? 'Asignando...' : 'Confirmar Asignación'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      <form id="assign-inspector-form" onSubmit={handleSubmit}>
+        <div className="ds-field" style={{ marginBottom: 0 }}>
+          <label htmlFor="assigned-inspector" className="ds-label">
+            Inspector disponible
+          </label>
+          <select
+            id="assigned-inspector"
+            required
+            value={inspectorId}
+            onChange={(e) => setInspectorId(e.target.value)}
+            className="ds-select"
+            disabled={loadingInspectors || loading}
+          >
+            <option value="">{loadingInspectors ? 'Cargando inspectores...' : 'Selecciona un inspector'}</option>
+            {inspectors.map((inspector) => (
+              <option key={inspector.id} value={inspector.id}>
+                {inspector.name} ({inspector.activeAssignments}{' '}
+                {inspector.activeAssignments === 1 ? 'expediente activo' : 'expedientes activos'})
+              </option>
+            ))}
+          </select>
+          {!loadingInspectors && inspectors.length > 0 && (
+            <span className="ds-helper">Preseleccionado el inspector con menor carga activa.</span>
+          )}
+          {!loadingInspectors && inspectors.length === 0 && (
+            <span className="ds-error-text">No hay inspectores registrados en el sistema.</span>
+          )}
+        </div>
+      </form>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' };
-const btnSecondaryStyle: React.CSSProperties = { padding: '0.6rem 1rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };

@@ -3,7 +3,6 @@ import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/auth-context';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
-import './App.css';
 
 const AppContent: React.FC = () => {
   const { isAuthenticated } = useAuth();

@@ -11,6 +11,8 @@ export type Role = (typeof Role)[keyof typeof Role];
 
 export const RequestStatus = {
   BORRADOR: 'BORRADOR',
+  POR_CLASIFICAR: 'POR_CLASIFICAR',
+  PENDIENTE_PAGO: 'PENDIENTE_PAGO',
   PENDIENTE: 'PENDIENTE',
   EN_REVISION: 'EN_REVISION',
   OBSERVADO: 'OBSERVADO',
@@ -19,6 +21,37 @@ export const RequestStatus = {
 } as const;
 
 export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
+export type RiskLevel = 'BAJO' | 'MEDIO' | 'ALTO' | 'MUY_ALTO';
+export type RiskAdditionalFactorCode = 'GLP_OR_FUEL' | 'BOILER';
+export type InspectionChecklistStatus = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA';
+
+export interface InspectionChecklistItem {
+  code: string;
+  status: InspectionChecklistStatus;
+  detail?: string | null;
+}
+
+export interface RiskMatrixMatchedCriterion {
+  code: string;
+  fire: RiskLevel;
+  collapse: RiskLevel;
+}
+
+export interface RiskMatrixAssessment {
+  fireRisk: RiskLevel;
+  collapseRisk: RiskLevel;
+  suggestedRiskLevel: RiskLevel;
+  suggestedProcedureCode: ItseProcedureCode | null;
+  matchedCriteria: RiskMatrixMatchedCriterion[];
+  additionalFactorsTriggered: RiskAdditionalFactorCode[];
+  suggestedCriterion: string;
+}
+
+export interface InspectorOption {
+  id: number;
+  name: string;
+  activeAssignments: number;
+}
 
 export interface User {
   id: number;
@@ -50,11 +83,18 @@ export interface AuthResponse {
   user: User;
 }
 
+export type ItseProcedureCode = 'SIG_ITSE_B' | 'SIG_ITSE_M';
+
 export interface Payment {
   id: number;
   receiptNumber: string;
   amount: number;
+  procedureCode?: ItseProcedureCode | null;
+  status?: 'REGISTRADO' | 'ANULADO';
   paymentDate: string;
+  annulledAt?: string | null;
+  annulmentReason?: string | null;
+  createdAt?: string;
 }
 
 export interface ItseDocument {
@@ -77,6 +117,11 @@ export interface ItseHistoryEntry {
 }
 
 export interface ItseRequest {
+  procedureCode?: ItseProcedureCode | null;
+  riskLevel?: RiskLevel | null;
+  riskCriterion?: string | null;
+  riskClassifiedAt?: string | null;
+  riskClassifiedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
   applicationCase: (typeof applicationCaseOptions)[number]['value'] | null;
   establishmentFunctions: (typeof establishmentFunctionOptions)[number]['value'][];
   id: number;
@@ -111,12 +156,19 @@ export interface ItseRequest {
     additionalFactors: { glpOrFuel: boolean | null; boiler: boolean | null };
     declarationAccepted: boolean;
   } | null;
+  riskAssessment?: RiskMatrixAssessment | null;
   inspectionResult?: 'CONFORME' | 'CON_OBSERVACIONES' | null;
   inspectionObservation?: string | null;
   inspectionRespondedAt?: string | null;
+  inspectionChecklist?: InspectionChecklistItem[] | null;
+  reviewObservation?: string | null;
+  reviewCategories?: string[];
+  subsanationNote?: string | null;
+  subsanationSubmittedAt?: string | null;
   description?: string;
   inspectorId?: number;
-  payment?: Payment;
+  payment?: Payment | null;
+  payments?: Payment[];
   documents?: ItseDocument[];
   history?: ItseHistoryEntry[];
   user?: Pick<User, 'id' | 'name' | 'email'>;

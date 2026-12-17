@@ -1,0 +1,125 @@
+:root {
+  /* SIGITSE Design System · Convenciones Atlassian Design System + IBM Carbon */
+
+  /* 1. Capas y superficies (Carbon Layering + ADS Surfaces) */
+  --ds-shell-bg: #161616;
+  --ds-shell-border: #393939;
+  --ds-shell-text: #ffffff;
+  --ds-shell-text-muted: #c6c6c6;
+
+  --ds-surface-sunken: #f4f5f7;
+  --ds-surface: #ffffff;
+  --ds-surface-subtle: #f7f8f9;
+  --ds-surface-hovered: #ebecf0;
+  --ds-surface-pressed: #dfe1e6;
+
+  /* 2. Texto e iconografía */
+  --ds-text: #172b4d;
+  --ds-text-subtle: #44546f;
+  --ds-text-subtlest: #5e6c84;
+  --ds-text-disabled: #8590a2;
+  --ds-text-inverse: #ffffff;
+  --ds-text-brand: #0055cc;
+  --ds-text-brand-hover: #09326c;
+
+  /* 3. Acento interactivo (exclusivo para acciones primarias, foco y selección) */
+  --ds-bg-brand: #0c66e4;
+  --ds-bg-brand-hover: #0055cc;
+  --ds-bg-brand-pressed: #09326c;
+  --ds-bg-selected: #e9f2ff;
+  --ds-border-focused: #0c66e4;
+
+  /* 4. Bordes y divisores */
+  --ds-border: #dcdfe4;
+  --ds-border-subtle: #ebecf0;
+  --ds-border-strong: #b3b9c4;
+  --ds-border-input: #758195;
+  --ds-border-input-hover: #44546f;
+
+  /* 5. Semántica de estado */
+  --ds-bg-neutral: #f1f2f4;
+  --ds-border-neutral: #dcdfe4;
+  --ds-text-neutral: #44546f;
+
+  --ds-bg-info: #e9f2ff;
+  --ds-border-info: #1d7afc;
+  --ds-text-info: #0055cc;
+
+  --ds-bg-success: #dcfff1;
+  --ds-border-success: #1f845a;
+  --ds-text-success: #216e4e;
+
+  --ds-bg-warning: #fff7d6;
+  --ds-border-warning: #cf9f02;
+  --ds-text-warning: #7f5f01;
+
+  --ds-bg-danger: #ffeceb;
+  --ds-border-danger: #c9372c;
+  --ds-text-danger: #ae2e24;
+  --ds-bg-danger-bold: #c9372c;
+  --ds-bg-danger-bold-hover: #ae2e24;
+
+  /* 6. Tipografía */
+  --ds-font-sans: 'IBM Plex Sans', system-ui, -apple-system, sans-serif;
+  --ds-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --ds-text-heading-xl: 1.75rem;
+  --ds-leading-heading-xl: 2.125rem;
+  --ds-text-heading-lg: 1.5rem;
+  --ds-leading-heading-lg: 1.875rem;
+  --ds-text-heading-md: 1.25rem;
+  --ds-leading-heading-md: 1.625rem;
+  --ds-text-heading-sm: 1rem;
+  --ds-leading-heading-sm: 1.375rem;
+  --ds-text-heading-xs: 0.875rem;
+  --ds-leading-heading-xs: 1.25rem;
+  --ds-text-body: 0.875rem;
+  --ds-leading-body: 1.3125rem;
+  --ds-text-body-sm: 0.8125rem;
+  --ds-leading-body-sm: 1.125rem;
+  --ds-text-label: 0.75rem;
+  --ds-leading-label: 1rem;
+
+  /* 7. Espaciado (múltiplos de 4px / 8px) */
+  --ds-space-050: 0.25rem;
+  --ds-space-100: 0.5rem;
+  --ds-space-150: 0.75rem;
+  --ds-space-200: 1rem;
+  --ds-space-250: 1.25rem;
+  --ds-space-300: 1.5rem;
+  --ds-space-400: 2rem;
+  --ds-space-500: 2.5rem;
+  --ds-space-600: 3rem;
+
+  /* 8. Radios, dimensiones y elevación */
+  --ds-radius-none: 0px;
+  --ds-radius-xs: 2px;
+  --ds-radius-sm: 3px;
+  --ds-radius-md: 4px;
+
+  --ds-shell-height: 48px;
+  --ds-control-sm: 32px;
+  --ds-control-md: 40px;
+  --ds-control-lg: 44px;
+
+  --ds-shadow-overlay: 0 8px 24px rgba(9, 30, 66, 0.16), 0 0 1px rgba(9, 30, 66, 0.31);
+
+  /* 9. Movimiento productivo (Carbon Motion) */
+  --ds-duration-fast: 110ms;
+  --ds-duration-moderate: 150ms;
+  --ds-ease-productive: cubic-bezier(0.2, 0, 0.38, 0.9);
+}
+
+::selection {
+  background: var(--ds-bg-selected);
+  color: var(--ds-text);
+}
+
+a,
+button,
+input,
+select,
+textarea {
+  caret-color: var(--ds-bg-brand);
+  text-underline-offset: 2px;
+}

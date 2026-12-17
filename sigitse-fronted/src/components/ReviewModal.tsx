@@ -1,36 +1,88 @@
 import React, { useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
-import { RequestStatus } from '../types';
+import {
+  inspectionCategoryLabel,
+  inspectionChecklistOptions,
+} from '../inspection-checklist-options';
+import { RequestStatus, type ItseRequest } from '../types';
+import { STATUS_LABELS } from '../utils/request-workflow';
+import { AlertCircleIcon } from './ui/Icons';
+import { Modal } from './ui/Modal';
 
 interface Props {
-  requestId: number | null;
-  canApprove: boolean;
+  request: ItseRequest | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: () => void | Promise<void>;
 }
 
-export const ReviewModal: React.FC<Props> = ({ requestId, canApprove, isOpen, onClose, onSuccess }) => {
-  const [action, setAction] = useState<string>(canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO);
-  const [observation, setObservation] = useState('');
+const statusTag: Record<'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA', string> = {
+  CUMPLE: 'Cumple',
+  NO_CUMPLE: 'No cumple',
+  NO_APLICA: 'No aplica',
+};
+
+function buildInitialObservation(request: ItseRequest | null): string {
+  if (!request) return '';
+  const failedLines =
+    request.inspectionChecklist
+      ?.filter((item) => item.status === 'NO_CUMPLE')
+      .map((item) => `- ${inspectionCategoryLabel(item.code)}: ${item.detail || 'Incumplimiento observado'}`) ?? [];
+  if (failedLines.length > 0) {
+    return `${failedLines.join('\n')}${request.inspectionObservation ? `\n\nDetalle adicional: ${request.inspectionObservation}` : ''}`;
+  }
+  return request.inspectionObservation ?? '';
+}
+
+export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSuccess }) => {
+  const canApprove = Boolean(request?.inspectorId && request?.inspectionRespondedAt);
+  const [action, setAction] = useState<string>(
+    canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO,
+  );
+  const [observationCategories, setObservationCategories] = useState<string[]>(() =>
+    request?.inspectionChecklist
+      ?.filter((item) => item.status === 'NO_CUMPLE')
+      .map((item) => item.code) ?? [],
+  );
+  const [observation, setObservation] = useState(() => buildInitialObservation(request));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  if (!isOpen || !requestId) return null;
+  if (!isOpen || !request) return null;
+
+  const nonConforming = request.inspectionChecklist?.filter((item) => item.status === 'NO_CUMPLE') ?? [];
+
+  const toggleCategory = (code: string) => {
+    setObservationCategories((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    );
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
 
+    if (action !== RequestStatus.APROBADO) {
+      if (observationCategories.length === 0) {
+        setError('Selecciona al menos una categoría observada.');
+        return;
+      }
+      if (!observation.trim()) {
+        setError('Indica los motivos técnicos de la observación o rechazo.');
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
-      await api.patch(`/itse/${requestId}/review`, {
+      await api.patch(`/itse/${request.id}/review`, {
         action,
         observation: action !== RequestStatus.APROBADO ? observation : undefined,
+        observationCategories: action !== RequestStatus.APROBADO ? observationCategories : undefined,
       });
 
-      onSuccess();
+      await onSuccess();
       onClose();
     } catch (err: unknown) {
       setError(errorMessage(err, 'Error al emitir dictamen'));
@@ -40,57 +92,222 @@ export const ReviewModal: React.FC<Props> = ({ requestId, canApprove, isOpen, on
   };
 
   return (
-    <div style={overlayStyle}>
-      <div className="card" style={{ width: '420px', background: '#fff' }}>
-        <h3 style={{ marginBottom: '1rem' }}>🔍 Evaluar Expediente #{requestId}</h3>
-        {error && <p style={{ color: 'red', fontSize: '0.85rem' }}>{error}</p>}
-
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '1rem' }}>
-            <label style={labelStyle}>Dictamen de la Revisión</label>
-            <select
-              value={action}
-              onChange={(e) => setAction(e.target.value)}
-              style={inputStyle}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="lg"
+      busy={loading}
+      title={`Emitir dictamen · Expediente #${request.id}`}
+      subtitle={`${request.title} · Estado actual: ${STATUS_LABELS[request.status] ?? request.status}`}
+      footer={
+        <>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="review-modal-form"
+            className="ds-btn ds-btn-md ds-btn-primary"
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading ? 'Guardando...' : 'Emitir dictamen'}
+          </button>
+        </>
+      }
+    >
+      {request.inspectionRespondedAt ? (
+        <section
+          style={{
+            marginBottom: 'var(--ds-space-200)',
+            padding: 'var(--ds-space-150)',
+            border: '1px solid var(--ds-border)',
+            borderRadius: 'var(--ds-radius-md)',
+            background: 'var(--ds-surface-subtle)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+              flexWrap: 'wrap',
+              marginBottom: '6px',
+            }}
+          >
+            <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, color: 'var(--ds-text)' }}>
+              Informe del inspector ({request.inspector?.name ?? 'Inspector asignado'})
+            </h4>
+            <span
+              className={`ds-lozenge ${
+                request.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
+              }`}
             >
-              {canApprove && <option value={RequestStatus.APROBADO}>APROBAR</option>}
-              <option value={RequestStatus.OBSERVADO}>OBSERVAR</option>
-              <option value={RequestStatus.RECHAZADO}>RECHAZAR</option>
-            </select>
+              {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
+            </span>
           </div>
 
-          {action !== RequestStatus.APROBADO && (
-            <div style={{ marginBottom: '1.5rem' }}>
-              <label style={labelStyle}>Observaciones Técnicas</label>
-              <textarea
-                required
-                rows={3}
-                value={observation}
-                onChange={(e) => setObservation(e.target.value)}
-                placeholder="Indique los motivos de la observación o rechazo..."
-                style={{ ...inputStyle, fontFamily: 'inherit' }}
-              />
-            </div>
+          <p style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', marginBottom: '6px' }}>
+            Registrado el{' '}
+            {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+              new Date(request.inspectionRespondedAt),
+            )}
+          </p>
+
+          {nonConforming.length > 0 && (
+            <ul
+              style={{
+                margin: '6px 0',
+                paddingLeft: '1.15rem',
+                fontSize: 'var(--ds-text-body-sm)',
+                color: 'var(--ds-text-danger)',
+              }}
+            >
+              {nonConforming.map((item) => (
+                <li key={item.code} style={{ marginBottom: '3px' }}>
+                  <strong>{inspectionCategoryLabel(item.code)}:</strong> {item.detail || 'Incumplimiento observado'}
+                </li>
+              ))}
+            </ul>
           )}
 
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={btnSecondaryStyle}>
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? 'Guardando...' : 'Emitir Dictamen'}
-            </button>
+          {request.inspectionObservation && (
+            <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginTop: '6px' }}>
+              <strong style={{ color: 'var(--ds-text)' }}>Comentario técnico:</strong> {request.inspectionObservation}
+            </p>
+          )}
+
+          {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
+            <details className="ds-details-collapse">
+              <summary>Ver las {request.inspectionChecklist.length} categorías verificadas (Anexo 6a)</summary>
+              <div className="ds-details-collapse-body">
+                <ul className="ds-doc-list">
+                  {request.inspectionChecklist.map((item) => (
+                    <li key={item.code} className="ds-doc-item">
+                      <div className="ds-doc-meta">
+                        <strong style={{ color: item.status === 'NO_CUMPLE' ? 'var(--ds-text-danger)' : 'var(--ds-text)' }}>
+                          {inspectionCategoryLabel(item.code)}
+                        </strong>
+                        {item.detail && <span>{item.detail}</span>}
+                      </div>
+                      <span
+                        className={`ds-lozenge ${
+                          item.status === 'CUMPLE'
+                            ? 'ds-lozenge-success'
+                            : item.status === 'NO_CUMPLE'
+                              ? 'ds-lozenge-danger'
+                              : 'ds-lozenge-neutral'
+                        }`}
+                      >
+                        {statusTag[item.status]}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          )}
+        </section>
+      ) : (
+        <div className="ds-banner ds-banner-warning">
+          <span>
+            Aún no se registra informe de inspección. Para aprobar este expediente primero debes asignar un inspector y
+            esperar su resultado.
+          </span>
+        </div>
+      )}
+
+      {request.subsanationSubmittedAt && request.subsanationNote && (
+        <div className="ds-banner ds-banner-info">
+          <div>
+            <strong style={{ display: 'block', marginBottom: '2px' }}>
+              Subsanación enviada por el administrado (
+              {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+                new Date(request.subsanationSubmittedAt),
+              )}
+              )
+            </strong>
+            <span>{request.subsanationNote}</span>
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form id="review-modal-form" onSubmit={handleSubmit}>
+        <div className="ds-field">
+          <label htmlFor="review-action-select" className="ds-label">
+            Dictamen de la revisión <span className="ds-required" aria-hidden="true">*</span>
+          </label>
+          <select
+            id="review-action-select"
+            className="ds-select"
+            value={action}
+            onChange={(e) => setAction(e.target.value)}
+          >
+            {canApprove && <option value={RequestStatus.APROBADO}>Aprobar expediente</option>}
+            <option value={RequestStatus.OBSERVADO}>Observar (requiere subsanación)</option>
+            <option value={RequestStatus.RECHAZADO}>Rechazar solicitud</option>
+          </select>
+        </div>
+
+        {action !== RequestStatus.APROBADO && (
+          <>
+            <fieldset className="fieldset-box">
+              <legend className="ds-label" style={{ padding: '0 4px', marginBottom: 0 }}>
+                Categorías observadas (Anexo 6a) <span className="ds-required" aria-hidden="true">*</span>
+              </legend>
+              <div style={{ display: 'grid', gap: '6px', marginTop: '8px' }}>
+                {inspectionChecklistOptions.map((option) => (
+                  <label
+                    key={option.code}
+                    htmlFor={`review-category-${option.code}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: 'var(--ds-text-body-sm)',
+                      color: 'var(--ds-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <input
+                      id={`review-category-${option.code}`}
+                      type="checkbox"
+                      checked={observationCategories.includes(option.code)}
+                      onChange={() => toggleCategory(option.code)}
+                    />
+                    <span>
+                      {option.label} <span style={{ color: 'var(--ds-text-subtlest)' }}>({option.reference})</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+
+            <div className="ds-field" style={{ marginBottom: 0 }}>
+              <label htmlFor="review-observation-text" className="ds-label">
+                Observaciones técnicas y sustento <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <textarea
+                id="review-observation-text"
+                className="ds-textarea"
+                required
+                rows={4}
+                value={observation}
+                onChange={(e) => setObservation(e.target.value)}
+                placeholder="Detalla qué debe subsanar el administrado o el sustento del rechazo..."
+              />
+            </div>
+          </>
+        )}
+      </form>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' };
-const btnSecondaryStyle: React.CSSProperties = { padding: '0.6rem 1rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };

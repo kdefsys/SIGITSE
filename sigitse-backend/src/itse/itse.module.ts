@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
-import { ItseController } from './itse.controller';
-import { ItseService } from './itse.service';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
+import { ItseController } from './itse.controller';
+import { ItseDocumentsService } from './itse-documents.service';
+import { ItsePaymentsService } from './itse-payments.service';
+import { ItseService } from './itse.service';
+import { ItseWorkflowService } from './itse-workflow.service';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 
@@ -9,6 +12,9 @@ import { ItseRequestStatusSubject } from './observers/itse-request-status.subjec
   controllers: [ItseController],
   providers: [
     ItseService,
+    ItseDocumentsService,
+    ItsePaymentsService,
+    ItseWorkflowService,
     ItseRequestAccessGuard,
     ItseRequestHistoryObserver,
     {
