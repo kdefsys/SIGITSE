@@ -13,6 +13,8 @@ import { riskCriterionOptions } from '../risk-declaration-options';
 import { documentObservationTargetLabel } from '../document-review-options';
 import { inspectionCategoryLabel } from '../inspection-checklist-options';
 import {
+  APPLICANT_CONFORMITY_LABELS,
+  DELIVERY_RECEIPT_LABELS,
   INSPECTION_BLOCK_META,
   INSPECTION_CATALOG_VERSION,
   getCatalogItemMeta,
@@ -86,17 +88,6 @@ const CHECKLIST_STATUS_STYLE: Record<'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA', { lab
   CUMPLE: { label: 'Cumple', tone: 'ds-lozenge-success' },
   NO_CUMPLE: { label: 'No cumple', tone: 'ds-lozenge-danger' },
   NO_APLICA: { label: 'No aplica', tone: 'ds-lozenge-neutral' },
-};
-
-const CONFORMITY_LABELS: Record<'CONFORME' | 'DISCONFORME' | 'NO_PRESENTE', string> = {
-  CONFORME: 'Conforme',
-  DISCONFORME: 'Disconforme',
-  NO_PRESENTE: 'No presente',
-};
-
-const DELIVERY_LABELS: Record<'ENTREGADO' | 'IMPOSIBLE_ENTREGAR', string> = {
-  ENTREGADO: 'Acta entregada',
-  IMPOSIBLE_ENTREGAR: 'Imposible entregar',
 };
 
 export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
@@ -692,14 +683,14 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                           {request.inspectionCatalog.outcome.applicantConformity && (
                             <div>
                               <dt>Conformidad del administrado</dt>
-                              <dd>{CONFORMITY_LABELS[request.inspectionCatalog.outcome.applicantConformity]}</dd>
+                              <dd>{APPLICANT_CONFORMITY_LABELS[request.inspectionCatalog.outcome.applicantConformity]}</dd>
                             </div>
                           )}
                           {request.inspectionCatalog.outcome.deliveryReceiptStatus && (
                             <div>
                               <dt>Constancia de entrega</dt>
                               <dd>
-                                {DELIVERY_LABELS[request.inspectionCatalog.outcome.deliveryReceiptStatus]}
+                                {DELIVERY_RECEIPT_LABELS[request.inspectionCatalog.outcome.deliveryReceiptStatus]}
                                 {request.inspectionCatalog.outcome.deliveryReceiptNote
                                   ? ` (${request.inspectionCatalog.outcome.deliveryReceiptNote})`
                                   : ''}
@@ -722,7 +713,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                                 style={{
                                   padding: '10px 12px',
                                   border: '1px solid var(--ds-border)',
-                                  borderRadius: '6px',
+                                  borderRadius: 'var(--ds-radius-md)',
                                   background: 'var(--ds-surface-subtle)',
                                 }}
                               >

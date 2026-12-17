@@ -6,8 +6,11 @@ import {
   inspectionChecklistOptions,
 } from '../inspection-checklist-options';
 import {
+  APPLICANT_CONFORMITY_LABELS,
+  DELIVERY_RECEIPT_LABELS,
   INSPECTION_CATALOG_VERSION,
   getCatalogItemMeta,
+  mapCatalogItemsToReviewCategories,
 } from '../inspection-catalog-67';
 import { RequestStatus, type ItseRequest } from '../types';
 import { STATUS_LABELS } from '../utils/request-workflow';
@@ -54,11 +57,16 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
   const [action, setAction] = useState<string>(
     canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO,
   );
-  const [observationCategories, setObservationCategories] = useState<string[]>(() =>
-    request?.inspectionChecklist
-      ?.filter((item) => item.status === 'NO_CUMPLE')
-      .map((item) => item.code) ?? [],
-  );
+  const [observationCategories, setObservationCategories] = useState<string[]>(() => {
+    const legacy =
+      request?.inspectionChecklist
+        ?.filter((item) => item.status === 'NO_CUMPLE')
+        .map((item) => item.code) ?? [];
+    if (legacy.length > 0) return legacy;
+    return request?.inspectionCatalog?.items
+      ? mapCatalogItemsToReviewCategories(request.inspectionCatalog.items)
+      : [];
+  });
   const [observation, setObservation] = useState(() => buildInitialObservation(request));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -181,10 +189,25 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
               </p>
               <p style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
                 Riesgo corresponde:{' '}
-                {request.inspectionCatalog.preChecks.riskMatchesEstablishment ? 'Sí' : 'No'} · Local implementado:{' '}
-                {request.inspectionCatalog.preChecks.establishmentImplemented ? 'Sí' : 'No'} · Conformidad:{' '}
-                {request.inspectionCatalog.outcome.applicantConformity ?? 'Pendiente'} · Entrega:{' '}
-                {request.inspectionCatalog.outcome.deliveryReceiptStatus ?? 'Pendiente'}
+                {request.inspectionCatalog.preChecks.riskMatchesEstablishment === null
+                  ? 'Pendiente'
+                  : request.inspectionCatalog.preChecks.riskMatchesEstablishment
+                    ? 'Sí'
+                    : 'No'}{' '}
+                · Local implementado:{' '}
+                {request.inspectionCatalog.preChecks.establishmentImplemented === null
+                  ? 'Pendiente'
+                  : request.inspectionCatalog.preChecks.establishmentImplemented
+                    ? 'Sí'
+                    : 'No'}{' '}
+                · Conformidad:{' '}
+                {request.inspectionCatalog.outcome.applicantConformity
+                  ? APPLICANT_CONFORMITY_LABELS[request.inspectionCatalog.outcome.applicantConformity]
+                  : 'Pendiente'}{' '}
+                · Entrega:{' '}
+                {request.inspectionCatalog.outcome.deliveryReceiptStatus
+                  ? DELIVERY_RECEIPT_LABELS[request.inspectionCatalog.outcome.deliveryReceiptStatus]
+                  : 'Pendiente'}
               </p>
               {catalogNonConforming.length > 0 && (
                 <ul

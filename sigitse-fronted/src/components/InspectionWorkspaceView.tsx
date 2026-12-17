@@ -24,6 +24,7 @@ import {
   XIcon,
 } from './ui/Icons';
 import { RiskBadge, StatusBadge } from './ui/StatusBadge';
+import { formatShortDate } from '../utils/request-workflow';
 
 type WorkspaceSection = InspectionCatalogBlock | 'EVIDENCIAS';
 type ItemFilter = 'ALL' | 'UNANSWERED' | 'NO_CUMPLE' | 'NO_APLICA';
@@ -519,6 +520,13 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
     });
   }, [activeSection, answers, itemFilter, searchTerm]);
 
+  const pendingInBlock = useMemo(() => {
+    if (activeSection === 'EVIDENCIAS') return 0;
+    return INSPECTION_67_CATALOG.filter(
+      (def) => def.block === activeSection && answers[def.code]?.status === '',
+    ).length;
+  }, [activeSection, answers]);
+
   return (
     <div>
       <button type="button" className="ds-back-btn" onClick={onBack}>
@@ -591,7 +599,7 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                   <p style={{ marginTop: '4px', color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-body-sm)' }}>
                     {request.establishmentAddress ?? 'Sin dirección registrada'}
                     {request.activeVisit
-                      ? ` · Visita ${request.activeVisit.scheduledDate.slice(0, 10)} (${request.activeVisit.startTime}–${request.activeVisit.endTime})`
+                      ? ` · Visita ${formatShortDate(request.activeVisit.scheduledDate)} (${request.activeVisit.startTime}–${request.activeVisit.endTime})`
                       : ''}
                   </p>
                 </div>
@@ -762,9 +770,11 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                       type="button"
                       className="ds-btn ds-btn-sm ds-btn-secondary"
                       onClick={() => markPendingBlockAsCumple(activeBlockMeta.block)}
-                      disabled={busy}
+                      disabled={busy || pendingInBlock === 0}
                     >
-                      Marcar pendientes como Cumple
+                      {pendingInBlock > 0
+                        ? `Marcar ${pendingInBlock} pendientes como Cumple`
+                        : 'Bloque respondido al 100%'}
                     </button>
                   )}
                 </div>
@@ -827,7 +837,7 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                           key={def.code}
                           style={{
                             border: '1px solid var(--ds-border)',
-                            borderRadius: '6px',
+                            borderRadius: 'var(--ds-radius-md)',
                             padding: 'var(--ds-space-150)',
                             background: 'var(--ds-surface)',
                           }}
@@ -947,12 +957,22 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                                 )}
                               </div>
 
+                              {linkedPhotos.length > 0 && (
+                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                  {linkedPhotos.map((photo) => (
+                                    <span key={photo.id} className="ds-lozenge ds-lozenge-success">
+                                      {photo.caption}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
                               {inlinePhotoCode === def.code && !isReadOnly && (
                                 <div
                                   style={{
                                     background: 'var(--ds-surface-subtle)',
                                     border: '1px solid var(--ds-border)',
-                                    borderRadius: '6px',
+                                    borderRadius: 'var(--ds-radius-md)',
                                     padding: 'var(--ds-space-150)',
                                     display: 'grid',
                                     gap: 'var(--ds-space-100)',
@@ -1074,7 +1094,7 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                   <div
                     style={{
                       border: '1px solid var(--ds-border)',
-                      borderRadius: '6px',
+                      borderRadius: 'var(--ds-radius-md)',
                       padding: 'var(--ds-space-200)',
                       background: 'var(--ds-surface-subtle)',
                       display: 'grid',
@@ -1246,9 +1266,16 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                         setResult(e.target.value as 'CONFORME' | 'CON_OBSERVACIONES')
                       }
                     >
-                      <option value="CONFORME">Conforme (0 incumplimientos)</option>
-                      <option value="CON_OBSERVACIONES">Con observaciones</option>
+                      <option value="CONFORME" disabled={stats.noCumple > 0}>
+                        Conforme (0 incumplimientos)
+                      </option>
+                      <option value="CON_OBSERVACIONES" disabled={stats.noCumple === 0}>
+                        Con observaciones
+                      </option>
                     </select>
+                    <span className="ds-helper">
+                      Se actualiza automáticamente según los ítems marcados como «No cumple».
+                    </span>
                   </div>
 
                   <div className="ds-field" style={{ marginBottom: 0 }}>

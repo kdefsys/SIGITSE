@@ -76,6 +76,12 @@ describe('image-validation (HU-020)', () => {
     );
     expect(existsSync(pngNamedAsJpg.path)).toBe(false);
 
+    const emptyPng = makeTempFile('vacia.png', Buffer.alloc(0), 'image/png', 0);
+    await expect(validateImageFile(emptyPng)).rejects.toThrow(
+      'El archivo de imagen está vacío.',
+    );
+    expect(existsSync(emptyPng.path)).toBe(false);
+
     const oversized = makeTempFile(
       'grande.png',
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),

@@ -384,6 +384,7 @@ export class ItseWorkflowService {
           inspectionObservation: null,
           inspectionRespondedAt: null,
           inspectionChecklist: Prisma.DbNull,
+          inspectionCatalogDraft: Prisma.DbNull,
         },
       });
       await this.requestStatusSubject.notify({

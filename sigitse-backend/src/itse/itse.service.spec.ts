@@ -1133,6 +1133,7 @@ describe('ItseService', () => {
         inspectionObservation: null,
         inspectionRespondedAt: null,
         inspectionChecklist: Prisma.DbNull,
+        inspectionCatalogDraft: Prisma.DbNull,
       },
     });
   });
@@ -1346,6 +1347,7 @@ describe('ItseService', () => {
         inspectionObservation: null,
         inspectionRespondedAt: null,
         inspectionChecklist: Prisma.DbNull,
+        inspectionCatalogDraft: Prisma.DbNull,
       },
     });
     expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({

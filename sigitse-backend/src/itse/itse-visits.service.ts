@@ -235,6 +235,7 @@ export class ItseVisitsService {
               inspectionObservation: null,
               inspectionRespondedAt: null,
               inspectionChecklist: Prisma.DbNull,
+              inspectionCatalogDraft: Prisma.DbNull,
             },
           });
 

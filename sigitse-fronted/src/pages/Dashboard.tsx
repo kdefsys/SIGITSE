@@ -404,7 +404,10 @@ export const Dashboard: React.FC = () => {
             <InspectionWorkspaceView
               key={selectedInspectionResultId}
               requestId={selectedInspectionResultId}
-              onBack={() => setSelectedInspectionResultId(null)}
+              onBack={() => {
+                setSelectedInspectionResultId(null);
+                void fetchRequests();
+              }}
               onCompleted={() =>
                 fetchRequests('Inspección técnica (CAT-ITSE-POST-2018) finalizada correctamente.')
               }
@@ -799,6 +802,13 @@ export const Dashboard: React.FC = () => {
                                   {req.activeVisit.endTime}
                                 </div>
                               )}
+                              {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
+                                <div style={{ marginTop: '4px' }}>
+                                  <span className="ds-lozenge ds-lozenge-info tnum">
+                                    Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             <td>
                               <StatusBadge status={req.status} />
@@ -824,7 +834,10 @@ export const Dashboard: React.FC = () => {
                                       className="ds-btn ds-btn-sm ds-btn-primary"
                                       onClick={() => setSelectedInspectionResultId(req.id)}
                                     >
-                                      Completar inspección
+                                      {req.activeVisit?.status === 'INICIADA' ||
+                                      (req.inspectionCatalog?.items?.length ?? 0) > 0
+                                        ? 'Continuar inspección'
+                                        : 'Completar inspección'}
                                     </button>
                                   )}
                                 <button
@@ -860,6 +873,11 @@ export const Dashboard: React.FC = () => {
                               {req.activeVisit.endTime}
                             </p>
                           )}
+                          {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
+                            <span className="ds-lozenge ds-lozenge-info tnum" style={{ marginTop: '4px' }}>
+                              Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
+                            </span>
+                          )}
                         </div>
                         <StatusBadge status={req.status} />
                       </div>
@@ -886,7 +904,10 @@ export const Dashboard: React.FC = () => {
                               className="ds-btn ds-btn-sm ds-btn-primary"
                               onClick={() => setSelectedInspectionResultId(req.id)}
                             >
-                              Completar inspección
+                              {req.activeVisit?.status === 'INICIADA' ||
+                              (req.inspectionCatalog?.items?.length ?? 0) > 0
+                                ? 'Continuar inspección'
+                                : 'Completar inspección'}
                             </button>
                           )}
                         <button

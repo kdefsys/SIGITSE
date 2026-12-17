@@ -28,7 +28,11 @@ export async function validateImageFile(
     await reject('La fotografía debe ser un archivo JPEG o PNG válido.');
   }
 
-  if (file.size <= 0 || file.size > MAX_PHOTO_SIZE_BYTES) {
+  if (file.size <= 0) {
+    await reject('El archivo de imagen está vacío.');
+  }
+
+  if (file.size > MAX_PHOTO_SIZE_BYTES) {
     await reject('La fotografía no debe superar los 5 MB.');
   }
 

@@ -47,6 +47,10 @@
   padding: 0;
 }
 
+html {
+  scroll-padding-top: calc(var(--ds-shell-height) + 16px);
+}
+
 body {
   font-family: var(--ds-font-sans);
   background-color: var(--ds-surface-sunken);

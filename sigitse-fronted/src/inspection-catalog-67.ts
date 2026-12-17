@@ -1,6 +1,22 @@
-import type { InspectionCatalogBlock } from './types';
+import type {
+  ApplicantConformity,
+  DeliveryReceiptStatus,
+  InspectionCatalogBlock,
+  InspectionCatalogItemAnswer,
+} from './types';
 
 export const INSPECTION_CATALOG_VERSION = 'CAT-ITSE-POST-2018' as const;
+
+export const APPLICANT_CONFORMITY_LABELS: Record<ApplicantConformity, string> = {
+  CONFORME: 'Conforme',
+  DISCONFORME: 'Disconforme',
+  NO_PRESENTE: 'No presente',
+};
+
+export const DELIVERY_RECEIPT_LABELS: Record<DeliveryReceiptStatus, string> = {
+  ENTREGADO: 'Acta entregada',
+  IMPOSIBLE_ENTREGAR: 'Imposible entregar',
+};
 
 export interface CatalogItemDefinition {
   readonly code: string;
@@ -136,4 +152,42 @@ const ITEM_MAP = new Map<string, CatalogItemDefinition>(
 
 export function getCatalogItemMeta(code: string): CatalogItemDefinition | undefined {
   return ITEM_MAP.get(code);
+}
+
+function mapCatalogDefinitionToCategory(def: CatalogItemDefinition): string {
+  switch (def.block) {
+    case 'INCENDIO':
+      if (def.group === 'Evacuación') return 'EVACUACION_SENALIZACION';
+      if (def.group === 'Eléctrico') return 'INSTALACIONES_ELECTRICAS';
+      return 'PROTECCION_INCENDIOS';
+    case 'COLAPSO':
+      return 'ESTRUCTURAS_COLAPSO';
+    case 'OTROS_RIESGOS':
+      if (def.group === 'Puesta a tierra' || def.group === 'Eléctrico') {
+        return 'RIESGO_ELECTROCUCION';
+      }
+      return 'CAIDAS_SOPORTES_VIDRIOS';
+    case 'OBSERVACIONES_MENORES':
+      if (def.group === 'Evacuación') return 'EVACUACION_SENALIZACION';
+      if (def.group === 'Extintores') return 'PROTECCION_INCENDIOS';
+      return 'INSTALACIONES_ELECTRICAS';
+  }
+}
+
+export function mapCatalogItemsToReviewCategories(
+  items: readonly InspectionCatalogItemAnswer[],
+): string[] {
+  const seen = new Set<string>();
+  const categories: string[] = [];
+  for (const item of items) {
+    if (item.status !== 'NO_CUMPLE') continue;
+    const def = ITEM_MAP.get(item.code);
+    if (!def) continue;
+    const category = mapCatalogDefinitionToCategory(def);
+    if (!seen.has(category)) {
+      seen.add(category);
+      categories.push(category);
+    }
+  }
+  return categories;
 }
