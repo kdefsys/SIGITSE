@@ -21,6 +21,7 @@ interface Props {
   request: ItseRequest | null;
   isOpen: boolean;
   onClose: () => void;
+  onReportGenerated?: () => void | Promise<void>;
   onSuccess: () => void | Promise<void>;
 }
 
@@ -52,7 +53,13 @@ function buildInitialObservation(request: ItseRequest | null): string {
   return request.inspectionObservation ?? '';
 }
 
-export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSuccess }) => {
+export const ReviewModal: React.FC<Props> = ({
+  request,
+  isOpen,
+  onClose,
+  onReportGenerated,
+  onSuccess,
+}) => {
   const [localReport, setLocalReport] = useState<TechnicalReportSummary | null>(
     () => request?.latestTechnicalReport ?? null,
   );
@@ -96,7 +103,9 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
       if (nextReport && data.inspectionResult === 'CONFORME') {
         setAction(RequestStatus.APROBADO);
       }
-      await onSuccess();
+      if (onReportGenerated) {
+        await onReportGenerated();
+      }
     } catch (err: unknown) {
       setError(errorMessage(err, 'No se pudo generar el informe técnico y panel fotográfico.'));
     } finally {

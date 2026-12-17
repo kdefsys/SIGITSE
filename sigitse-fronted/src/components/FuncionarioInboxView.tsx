@@ -364,9 +364,28 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                                 {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–{req.activeVisit.endTime}
                               </div>
                             )}
-                            {req.inspectionRespondedAt && (
-                              <div style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-success)', fontWeight: 600 }}>
-                                Informe listo
+                            {req.latestTechnicalReport ? (
+                              <div
+                                style={{
+                                  fontSize: 'var(--ds-text-label)',
+                                  color:
+                                    req.inspectionResult === 'CONFORME'
+                                      ? 'var(--ds-text-success)'
+                                      : 'var(--ds-text-warning)',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                Informe v{req.latestTechnicalReport.version} (
+                                {req.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con obs.'})
+                              </div>
+                            ) : req.inspectionRespondedAt ? (
+                              <div style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-warning)', fontWeight: 600 }}>
+                                Acta registrada · falta informe
+                              </div>
+                            ) : null}
+                            {req.status === RequestStatus.APROBADO && req.certificate && (
+                              <div className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-success)', fontWeight: 600 }}>
+                                Certificado {req.certificate.certificateNumber}
                               </div>
                             )}
                           </div>
@@ -441,7 +460,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                     {req.activeVisit
                       ? ` (${formatShortDate(req.activeVisit.scheduledDate)} ${req.activeVisit.startTime}–${req.activeVisit.endTime})`
                       : ''}
-                    {req.inspectionRespondedAt ? ' (Informe listo)' : ''}
+                    {req.latestTechnicalReport
+                      ? ` (Informe v${req.latestTechnicalReport.version})`
+                      : req.inspectionRespondedAt
+                        ? ' (Falta informe técnico)'
+                        : ''}
+                    {req.status === RequestStatus.APROBADO && req.certificate
+                      ? ` · Cert. ${req.certificate.certificateNumber}`
+                      : ''}
                   </span>
                   <span className="tnum" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                     <strong style={{ color: 'var(--ds-text)' }}>Plazo:</strong>{' '}

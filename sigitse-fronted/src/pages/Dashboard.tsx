@@ -811,9 +811,28 @@ export const Dashboard: React.FC = () => {
                               )}
                             </td>
                             <td>
-                              <StatusBadge status={req.status} />
+                              <div style={{ display: 'grid', gap: '4px', justifyItems: 'start' }}>
+                                <StatusBadge status={req.status} />
+                                {req.inspectionRespondedAt && (
+                                  <span
+                                    className={`ds-lozenge ${
+                                      req.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
+                                    }`}
+                                  >
+                                    {req.inspectionResult === 'CONFORME' ? 'Acta: Conforme' : 'Acta: Con observaciones'}
+                                  </span>
+                                )}
+                                {req.inspectionRespondedAt &&
+                                  (req.latestTechnicalReport ? (
+                                    <span className="ds-lozenge ds-lozenge-info mono">
+                                      Informe v{req.latestTechnicalReport.version}
+                                    </span>
+                                  ) : req.status === 'EN_REVISION' ? (
+                                    <span className="ds-lozenge ds-lozenge-neutral">Informe técnico pendiente</span>
+                                  ) : null)}
+                              </div>
                             </td>
-                            <td className="tnum">
+                            <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
                               {req.dueAt ? (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                                   <span>{formatShortDate(req.dueAt)}</span>
@@ -823,7 +842,12 @@ export const Dashboard: React.FC = () => {
                                 'Sin fecha'
                               )}
                             </td>
-                            <td className="tnum">{req.documents?.length ?? 0}</td>
+                            <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
+                              {req.documents?.length ?? 0}
+                              {(req.inspectionPhotos?.length ?? 0) > 0
+                                ? ` · ${req.inspectionPhotos?.length} foto(s)`
+                                : ''}
+                            </td>
                             <td>
                               <div className="ds-table-actions">
                                 {user?.role === Role.INSPECTOR &&
@@ -879,7 +903,26 @@ export const Dashboard: React.FC = () => {
                             </span>
                           )}
                         </div>
-                        <StatusBadge status={req.status} />
+                        <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
+                          <StatusBadge status={req.status} />
+                          {req.inspectionRespondedAt && (
+                            <span
+                              className={`ds-lozenge ${
+                                req.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
+                              }`}
+                            >
+                              {req.inspectionResult === 'CONFORME' ? 'Acta: Conforme' : 'Acta: Con obs.'}
+                            </span>
+                          )}
+                          {req.inspectionRespondedAt &&
+                            (req.latestTechnicalReport ? (
+                              <span className="ds-lozenge ds-lozenge-info mono">
+                                Informe v{req.latestTechnicalReport.version}
+                              </span>
+                            ) : req.status === 'EN_REVISION' ? (
+                              <span className="ds-lozenge ds-lozenge-neutral">Informe pendiente</span>
+                            ) : null)}
+                        </div>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
                         <span className="tnum">
@@ -893,6 +936,9 @@ export const Dashboard: React.FC = () => {
                         </span>
                         <span className="tnum">
                           <strong style={{ color: 'var(--ds-text)' }}>Docs:</strong> {req.documents?.length ?? 0}
+                          {(req.inspectionPhotos?.length ?? 0) > 0
+                            ? ` · ${req.inspectionPhotos?.length} foto(s)`
+                            : ''}
                         </span>
                       </div>
                       <div className="ds-table-actions">
@@ -982,6 +1028,7 @@ export const Dashboard: React.FC = () => {
         request={selectedReviewRequest}
         isOpen={!!selectedReviewRequest}
         onClose={() => setSelectedReviewRequest(null)}
+        onReportGenerated={() => fetchRequests('Informe técnico y panel fotográfico emitidos.')}
         onSuccess={() => fetchRequests('Dictamen registrado correctamente.')}
       />
       <SubsanationModal

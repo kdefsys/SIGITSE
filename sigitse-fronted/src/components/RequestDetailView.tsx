@@ -206,11 +206,12 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
 
   const docsCount = request?.documents?.length ?? 0;
   const hasCargoDoc = Boolean(request?.hasCargo || request?.expedienteNumber);
+  const baseDocsCount = docsCount + (hasCargoDoc ? 1 : 0);
   const closingDocsCount =
     (request?.latestTechnicalReport ? 1 : 0) +
     (request?.conclusionDocument ? 1 : 0) +
     (request?.certificate ? 1 : 0);
-  const totalDocsCount = docsCount + (hasCargoDoc ? 1 : 0) + closingDocsCount;
+  const totalDocsCount = baseDocsCount + closingDocsCount;
   const historyCount = request?.history?.length ?? 0;
   const canGenerateReport =
     (user?.role === Role.INSPECTOR || user?.role === Role.FUNCIONARIO) &&
@@ -1348,7 +1349,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 <section className="ds-panel">
                   <div className="ds-panel-header">
                     <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                      Documentos de cierre y certificado
+                      Documentos de cierre y certificado ({closingDocsCount})
                     </h2>
                     <p className="ds-panel-subtitle">
                       Documentos demostrativos emitidos por el sistema tras el cierre técnico o documental.
@@ -1456,7 +1457,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
               <section className="ds-panel">
                 <div className="ds-panel-header">
                   <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                    Documentos ({totalDocsCount})
+                    Cargo y documentos del administrado ({baseDocsCount})
                   </h2>
                 </div>
                 <div className="ds-panel-body">
