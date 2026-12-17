@@ -1,9 +1,11 @@
 import {
   ApplicantCondition,
+  ConclusionRoute,
   DocumentObservationStatus,
   DocumentRequirementStatus,
   DocumentType,
   EstablishmentFunction,
+  InspectionResult,
   ItseApplicationCase,
   ItseProcedureCode,
   PaymentStatus,
@@ -114,6 +116,43 @@ export const itseRequestResponseInclude = {
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
+  technicalReports: {
+    select: {
+      id: true,
+      version: true,
+      reportNumber: true,
+      result: true,
+      sha256: true,
+      photoCount: true,
+      generatedAt: true,
+      generatedBy: { select: { id: true, name: true, email: true } },
+    },
+    orderBy: [{ version: 'desc' }],
+  },
+  conclusionDocument: {
+    select: {
+      id: true,
+      documentNumber: true,
+      route: true,
+      outcome: true,
+      motivation: true,
+      technicalReportId: true,
+      issuedAt: true,
+      issuedBy: { select: { id: true, name: true, email: true } },
+    },
+  },
+  certificate: {
+    select: {
+      id: true,
+      certificateNumber: true,
+      verificationCode: true,
+      version: true,
+      issuedAt: true,
+      issuedDate: true,
+      expiresAt: true,
+      renewalReferenceDate: true,
+    },
+  },
   history: {
     include: { actor: { select: { id: true, name: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -201,6 +240,39 @@ export interface InspectionPhotoDto {
   uploadedBy: ItseRequestPersonDto | null;
 }
 
+export interface TechnicalReportSummaryDto {
+  id: number;
+  version: number;
+  reportNumber: string;
+  result: InspectionResult;
+  sha256: string;
+  photoCount: number;
+  generatedAt: Date;
+  generatedBy: ItseRequestPersonDto | null;
+}
+
+export interface ConclusionDocumentSummaryDto {
+  id: number;
+  documentNumber: string;
+  route: ConclusionRoute;
+  outcome: ItseRequestResponseRecord['status'];
+  motivation: string;
+  technicalReportId: number | null;
+  issuedAt: Date;
+  issuedBy: ItseRequestPersonDto | null;
+}
+
+export interface ItseCertificateSummaryDto {
+  id: number;
+  certificateNumber: string;
+  verificationCode: string;
+  version: number;
+  issuedAt: Date;
+  issuedDate: Date;
+  expiresAt: Date;
+  renewalReferenceDate: Date;
+}
+
 export interface ItseRequestPaymentDto {
   id: number;
   receiptNumber: string;
@@ -269,6 +341,10 @@ export interface ItseRequestResponseDto {
   inspectionChecklist: Prisma.JsonValue | null;
   inspectionCatalog: Prisma.JsonValue | null;
   inspectionPhotos: InspectionPhotoDto[];
+  latestTechnicalReport: TechnicalReportSummaryDto | null;
+  technicalReportsCount: number;
+  conclusionDocument: ConclusionDocumentSummaryDto | null;
+  certificate: ItseCertificateSummaryDto | null;
   reviewObservation: string | null;
   reviewCategories: string[];
   subsanationNote: string | null;
@@ -345,6 +421,10 @@ export function toItseRequestResponseDto(
     inspectionChecklist: request.inspectionChecklist,
     inspectionCatalog: request.inspectionCatalogDraft ?? null,
     inspectionPhotos: request.inspectionPhotos ?? [],
+    latestTechnicalReport: request.technicalReports?.[0] ?? null,
+    technicalReportsCount: request.technicalReports?.length ?? 0,
+    conclusionDocument: request.conclusionDocument ?? null,
+    certificate: request.certificate ?? null,
     reviewObservation: request.reviewObservation,
     reviewCategories: request.reviewCategories,
     subsanationNote: request.subsanationNote,

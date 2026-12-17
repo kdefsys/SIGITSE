@@ -106,6 +106,13 @@ enum EstablishmentFunction {
   SALUD
 }
 
+enum ConclusionRoute {
+  ORDINARIO_FAVORABLE
+  ORDINARIO_DESFAVORABLE
+  CIERRE_DOCUMENTAL
+  CIERRE_RIESGO_FUERA_ALCANCE
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
@@ -132,6 +139,8 @@ model User {
   inspectorVisits          InspectionVisit[]     @relation("VisitInspector")
   scheduledVisits          InspectionVisit[]     @relation("VisitScheduler")
   inspectionPhotos         InspectionPhoto[]     @relation("InspectionPhotoAuthor")
+  generatedTechnicalReports TechnicalReport[]    @relation("TechnicalReportAuthor")
+  issuedConclusionDocuments ConclusionDocument[] @relation("ConclusionIssuer")
 
   @@unique([documentType, documentNumber])
 }
@@ -191,6 +200,9 @@ model ItseRequest {
   documentRequirement          DocumentRequirement?
   visits                       InspectionVisit[]
   inspectionPhotos             InspectionPhoto[]
+  technicalReports             TechnicalReport[]
+  conclusionDocument           ConclusionDocument?
+  certificate                  ItseCertificate?
   documents                    Document[]
   payments                     Payment[]
   history                      ItseRequestHistory[]
@@ -350,4 +362,59 @@ model InspectionPhoto {
 
   @@index([itseRequestId, createdAt])
   @@index([visitId])
+}
+
+model TechnicalReport {
+  id                  Int                  @id @default(autoincrement())
+  itseRequestId       Int
+  itseRequest         ItseRequest          @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  version             Int                  @default(1)
+  reportNumber        String               @unique
+  result              InspectionResult
+  snapshot            Json
+  sha256              String
+  photoCount          Int                  @default(0)
+  generatedById       Int?
+  generatedBy         User?                @relation("TechnicalReportAuthor", fields: [generatedById], references: [id], onDelete: SetNull)
+  generatedAt         DateTime             @default(now())
+  conclusionDocuments ConclusionDocument[]
+  certificates        ItseCertificate[]
+
+  @@unique([itseRequestId, version])
+  @@index([itseRequestId, version])
+}
+
+model ConclusionDocument {
+  id                Int              @id @default(autoincrement())
+  itseRequestId     Int              @unique
+  itseRequest       ItseRequest      @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  documentNumber    String           @unique
+  route             ConclusionRoute
+  outcome           RequestStatus
+  motivation        String
+  technicalReportId Int?
+  technicalReport   TechnicalReport? @relation(fields: [technicalReportId], references: [id], onDelete: SetNull)
+  snapshot          Json
+  issuedById        Int?
+  issuedBy          User?            @relation("ConclusionIssuer", fields: [issuedById], references: [id], onDelete: SetNull)
+  issuedAt          DateTime         @default(now())
+  certificate       ItseCertificate?
+}
+
+model ItseCertificate {
+  id                   Int                @id @default(autoincrement())
+  itseRequestId        Int                @unique
+  itseRequest          ItseRequest        @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  conclusionDocumentId Int                @unique
+  conclusionDocument   ConclusionDocument @relation(fields: [conclusionDocumentId], references: [id], onDelete: Cascade)
+  technicalReportId    Int
+  technicalReport      TechnicalReport    @relation(fields: [technicalReportId], references: [id], onDelete: Restrict)
+  certificateNumber    String             @unique
+  verificationCode     String             @unique
+  version              Int                @default(1)
+  issuedAt             DateTime           @default(now())
+  issuedDate           DateTime           @db.Date
+  expiresAt            DateTime           @db.Date
+  renewalReferenceDate DateTime           @db.Date
+  snapshot             Json
 }

@@ -12,9 +12,9 @@ import {
   getCatalogItemMeta,
   mapCatalogItemsToReviewCategories,
 } from '../inspection-catalog-67';
-import { RequestStatus, type ItseRequest } from '../types';
+import { RequestStatus, type ItseRequest, type TechnicalReportSummary } from '../types';
 import { STATUS_LABELS } from '../utils/request-workflow';
-import { AlertCircleIcon } from './ui/Icons';
+import { AlertCircleIcon, CheckIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
 interface Props {
@@ -53,10 +53,19 @@ function buildInitialObservation(request: ItseRequest | null): string {
 }
 
 export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSuccess }) => {
-  const canApprove = Boolean(request?.inspectorId && request?.inspectionRespondedAt);
+  const [localReport, setLocalReport] = useState<TechnicalReportSummary | null>(
+    () => request?.latestTechnicalReport ?? null,
+  );
+  const canApprove = Boolean(
+    request?.inspectorId &&
+      request?.inspectionRespondedAt &&
+      request?.inspectionResult === 'CONFORME' &&
+      localReport,
+  );
   const [action, setAction] = useState<string>(
     canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO,
   );
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [observationCategories, setObservationCategories] = useState<string[]>(() => {
     const legacy =
       request?.inspectionChecklist
@@ -76,6 +85,24 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
   const nonConforming = request.inspectionChecklist?.filter((item) => item.status === 'NO_CUMPLE') ?? [];
   const catalogNonConforming =
     request.inspectionCatalog?.items.filter((item) => item.status === 'NO_CUMPLE') ?? [];
+
+  const handleGenerateReport = async () => {
+    setError('');
+    setGeneratingReport(true);
+    try {
+      const { data } = await api.post<ItseRequest>(`/itse/${request.id}/technical-report`);
+      const nextReport = data.latestTechnicalReport ?? null;
+      setLocalReport(nextReport);
+      if (nextReport && data.inspectionResult === 'CONFORME') {
+        setAction(RequestStatus.APROBADO);
+      }
+      await onSuccess();
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'No se pudo generar el informe técnico y panel fotográfico.'));
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
 
   const toggleCategory = (code: string) => {
     setObservationCategories((current) =>
@@ -287,6 +314,43 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
               </div>
             </details>
           )}
+
+          <div
+            style={{
+              marginTop: '10px',
+              paddingTop: '10px',
+              borderTop: '1px solid var(--ds-border)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            {localReport ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: 'var(--ds-text-body-sm)' }}>
+                <CheckIcon size={15} />
+                <span>
+                  Informe consolidado: <strong className="mono">{localReport.reportNumber}</strong> (v
+                  {localReport.version} · {localReport.photoCount} foto(s))
+                </span>
+              </div>
+            ) : (
+              <>
+                <span style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-warning)' }}>
+                  Genera el informe técnico y panel fotográfico antes de aprobar el expediente.
+                </span>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn-sm ds-btn-secondary"
+                  disabled={generatingReport || loading}
+                  onClick={() => void handleGenerateReport()}
+                >
+                  {generatingReport ? 'Generando...' : 'Generar informe técnico'}
+                </button>
+              </>
+            )}
+          </div>
         </section>
       ) : (
         <div className="ds-banner ds-banner-warning">
@@ -330,10 +394,20 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
             value={action}
             onChange={(e) => setAction(e.target.value)}
           >
-            {canApprove && <option value={RequestStatus.APROBADO}>Aprobar expediente</option>}
+            {canApprove && <option value={RequestStatus.APROBADO}>Aprobar y emitir certificado ITSE</option>}
             <option value={RequestStatus.OBSERVADO}>Observar (requiere subsanación)</option>
-            <option value={RequestStatus.RECHAZADO}>Rechazar solicitud</option>
+            <option value={RequestStatus.RECHAZADO}>Rechazar solicitud (conclusión desfavorable)</option>
           </select>
+          {request.inspectionRespondedAt && request.inspectionResult === 'CON_OBSERVACIONES' && (
+            <span className="ds-helper">
+              El acta registra observaciones: no es posible aprobar sin levantamiento previo.
+            </span>
+          )}
+          {action === RequestStatus.APROBADO && canApprove && (
+            <span className="ds-helper">
+              Al aprobar se emitirán el documento de conclusión favorable y el certificado ITSE demostrativo (Anexo 13).
+            </span>
+          )}
         </div>
 
         {action !== RequestStatus.APROBADO && (

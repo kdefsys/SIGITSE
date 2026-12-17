@@ -4,8 +4,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
+  ConclusionRoute,
   DocumentRequirementStatus,
   DocumentType,
   RequestStatus,
@@ -27,6 +29,7 @@ import {
   findItseRequestDetail,
 } from './itse-access.helper';
 import { assertStatusTransition } from './itse-state-machine';
+import { ItseClosingService } from './itse-closing.service';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { removeUploadedFile, validatePdfFile } from './pdf-validation';
@@ -39,6 +42,7 @@ export class ItseDocumentReviewService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly closingService?: ItseClosingService,
   ) {}
 
   async createRequirement(
@@ -410,6 +414,21 @@ export class ItseDocumentReviewService {
           fromStatus: request.status,
           toStatus: RequestStatus.RECHAZADO,
         });
+        if (this.closingService) {
+          await this.closingService.emitConclusionAndCertificateInTx(
+            transaction,
+            {
+              requestId,
+              actorId: userId,
+              route: ConclusionRoute.CIERRE_DOCUMENTAL,
+              outcome: RequestStatus.RECHAZADO,
+              motivation: resolutionSummary,
+              supportNotes: [
+                'Cierre documental motivado tras vencimiento de plazo sin subsanación.',
+              ],
+            },
+          );
+        }
       });
 
       return findItseRequestDetail(this.prisma, requestId, userId, role);
@@ -483,6 +502,21 @@ export class ItseDocumentReviewService {
         fromStatus: request.status,
         toStatus: nextStatus,
       });
+      if (!evaluation.allAccepted && this.closingService) {
+        await this.closingService.emitConclusionAndCertificateInTx(
+          transaction,
+          {
+            requestId,
+            actorId: userId,
+            route: ConclusionRoute.CIERRE_DOCUMENTAL,
+            outcome: RequestStatus.RECHAZADO,
+            motivation: resolutionSummary ?? 'Cierre documental desfavorable.',
+            supportNotes: [
+              `Cierre documental desfavorable (${evaluation.keptCount} observación(es) mantenida(s)).`,
+            ],
+          },
+        );
+      }
     });
 
     return findItseRequestDetail(this.prisma, requestId, userId, role);

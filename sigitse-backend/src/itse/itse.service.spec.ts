@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
+import { ItseClosingService } from './itse-closing.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItseInspectionService } from './itse-inspection.service';
@@ -64,6 +65,20 @@ describe('ItseService', () => {
       update: jest.fn<() => Promise<unknown>>(),
       updateMany: jest.fn<() => Promise<unknown>>(),
       findFirst: jest.fn<() => Promise<unknown>>(),
+      findUnique: jest.fn<() => Promise<unknown>>(),
+    },
+    conclusionDocument: {
+      findUnique: jest.fn<() => Promise<unknown>>(),
+      create: jest.fn<() => Promise<unknown>>(),
+    },
+    itseCertificate: {
+      create: jest.fn<() => Promise<unknown>>(),
+    },
+    businessHoliday: {
+      findMany: jest.fn<() => Promise<unknown>>(),
+    },
+    user: {
+      findUnique: jest.fn<() => Promise<unknown>>(),
     },
     itseRequestHistory: { create: jest.fn<() => Promise<unknown>>() },
     document: { create: jest.fn<() => Promise<unknown>>() },
@@ -100,9 +115,14 @@ describe('ItseService', () => {
     prismaMock.user.findUnique.mockResolvedValue(validApplicantProfile);
     prismaMock.payment.findFirst.mockReset();
     prismaMock.payment.findFirst.mockResolvedValue(null);
+    transactionMock.conclusionDocument.findUnique.mockResolvedValue(null);
+    transactionMock.itseRequest.findUnique.mockResolvedValue(null);
+    transactionMock.businessHoliday.findMany.mockResolvedValue([]);
+    transactionMock.user.findUnique.mockResolvedValue({ name: 'Funcionario' });
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ItseService,
+        ItseClosingService,
         ItseDocumentReviewService,
         ItseDocumentsService,
         ItseInspectionService,
@@ -616,11 +636,20 @@ describe('ItseService', () => {
     expect(transactionMock.itseRequest.update).not.toHaveBeenCalled();
   });
 
-  it('allows approving once the assigned inspector recorded a result', async () => {
+  it('allows approving once the assigned inspector recorded a CONFORME result and generated technical report', async () => {
     prismaMock.itseRequest.findFirst.mockResolvedValue({
       status: 'EN_REVISION',
       inspectorId: 8,
       inspectionRespondedAt: new Date(),
+      inspectionResult: InspectionResult.CONFORME,
+      technicalReports: [
+        {
+          id: 1,
+          reportNumber: 'INF-ITSE-2026-000012-V1',
+          version: 1,
+          result: InspectionResult.CONFORME,
+        },
+      ],
     });
     transactionMock.itseRequest.update.mockResolvedValue({
       id: 12,
@@ -645,6 +674,40 @@ describe('ItseService', () => {
         },
       }),
     );
+  });
+
+  it('rejects favorable approval when inspection result is CON_OBSERVACIONES or missing technical report', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+      inspectionResult: InspectionResult.CON_OBSERVACIONES,
+      technicalReports: [
+        {
+          id: 1,
+          reportNumber: 'INF-ITSE-2026-000012-V1',
+          version: 1,
+          result: InspectionResult.CON_OBSERVACIONES,
+        },
+      ],
+    });
+
+    await expect(
+      service.reviewRequest(12, { action: ReviewAction.APROBAR }, 9, Role.FUNCIONARIO),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+      inspectionResult: InspectionResult.CONFORME,
+      technicalReports: [],
+    });
+
+    await expect(
+      service.reviewRequest(12, { action: ReviewAction.APROBAR }, 9, Role.FUNCIONARIO),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(transactionMock.itseRequest.update).not.toHaveBeenCalled();
   });
 
   it('records an inspection result and history entry for the assigned inspector', async () => {
