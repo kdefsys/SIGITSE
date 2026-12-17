@@ -21,7 +21,7 @@ interface FuncionarioInboxViewProps {
   onClassifyRisk: (request: ItseRequest) => void;
   onIssueDocumentRequirement: (request: ItseRequest) => void;
   onResolveDocumentRequirement: (request: ItseRequest) => void;
-  onAssignInspector: (requestId: number) => void;
+  onAssignInspector: (request: ItseRequest) => void;
   onReview: (request: ItseRequest) => void;
 }
 
@@ -63,6 +63,8 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
     const docOverdue =
       req.status === RequestStatus.SUBSANACION_DOCUMENTAL && isDocumentRequirementOverdue(req);
     const canAssign = req.status === RequestStatus.PENDIENTE || req.status === RequestStatus.OBSERVADO;
+    const canReschedule =
+      req.status === RequestStatus.EN_REVISION && !req.inspectionRespondedAt;
     const canReview =
       req.status === RequestStatus.PENDIENTE ||
       req.status === RequestStatus.EN_REVISION ||
@@ -102,7 +104,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-primary"
-            onClick={() => onAssignInspector(req.id)}
+            onClick={() => onAssignInspector(req)}
           >
             Asignar inspector
           </button>
@@ -129,9 +131,18 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-secondary"
-            onClick={() => onAssignInspector(req.id)}
+            onClick={() => onAssignInspector(req)}
           >
             Reasignar
+          </button>
+        )}
+        {canReschedule && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-secondary"
+            onClick={() => onAssignInspector(req)}
+          >
+            Reprogramar
           </button>
         )}
         {canReview && !reportReady && (
@@ -345,6 +356,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                         {req.inspector ? (
                           <div>
                             <span style={{ fontWeight: 500 }}>{req.inspector.name}</span>
+                            {req.activeVisit && (
+                              <div
+                                className="tnum"
+                                style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}
+                              >
+                                {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–{req.activeVisit.endTime}
+                              </div>
+                            )}
                             {req.inspectionRespondedAt && (
                               <div style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-success)', fontWeight: 600 }}>
                                 Informe listo
@@ -419,6 +438,9 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                 >
                   <span>
                     <strong style={{ color: 'var(--ds-text)' }}>Inspector:</strong> {req.inspector?.name ?? 'Sin asignar'}
+                    {req.activeVisit
+                      ? ` (${formatShortDate(req.activeVisit.scheduledDate)} ${req.activeVisit.startTime}–${req.activeVisit.endTime})`
+                      : ''}
                     {req.inspectionRespondedAt ? ' (Informe listo)' : ''}
                   </span>
                   <span className="tnum" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>

@@ -72,7 +72,7 @@ export const Dashboard: React.FC = () => {
   const [selectedReviewRequest, setSelectedReviewRequest] = useState<ItseRequest | null>(null);
   const [selectedSubsanateRequest, setSelectedSubsanateRequest] = useState<ItseRequest | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
-  const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
+  const [selectedAssignRequest, setSelectedAssignRequest] = useState<ItseRequest | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
 
   const fetchRequests = async (notice?: string) => {
@@ -734,7 +734,7 @@ export const Dashboard: React.FC = () => {
               onClassifyRisk={(req) => setSelectedClassifyRequest(req)}
               onIssueDocumentRequirement={(req) => setSelectedDocRequirementRequest(req)}
               onResolveDocumentRequirement={(req) => setSelectedResolveDocRequest(req)}
-              onAssignInspector={(id) => setSelectedAssignId(id)}
+              onAssignInspector={(req) => setSelectedAssignRequest(req)}
               onReview={(req) => setSelectedReviewRequest(req)}
             />
           ) : (
@@ -780,6 +780,15 @@ export const Dashboard: React.FC = () => {
                             </td>
                             <td>
                               <strong style={{ fontWeight: 600 }}>{req.title}</strong>
+                              {req.activeVisit && (
+                                <div
+                                  className="tnum"
+                                  style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}
+                                >
+                                  Visita: {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–
+                                  {req.activeVisit.endTime}
+                                </div>
+                              )}
                             </td>
                             <td>
                               <StatusBadge status={req.status} />
@@ -835,6 +844,12 @@ export const Dashboard: React.FC = () => {
                             {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
                           </span>
                           <h4 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600 }}>{req.title}</h4>
+                          {req.activeVisit && (
+                            <p className="tnum" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)' }}>
+                              Visita: {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–
+                              {req.activeVisit.endTime}
+                            </p>
+                          )}
                         </div>
                         <StatusBadge status={req.status} />
                       </div>
@@ -953,10 +968,10 @@ export const Dashboard: React.FC = () => {
         onSuccess={() => fetchRequests('Resultado de inspección (Anexo 6a) registrado.')}
       />
       <AssignInspectorModal
-        key={selectedAssignId ?? 'assign-closed'}
-        requestId={selectedAssignId}
-        isOpen={!!selectedAssignId}
-        onClose={() => setSelectedAssignId(null)}
+        key={selectedAssignRequest ? `${selectedAssignRequest.id}-${selectedAssignRequest.activeVisit?.id ?? 'new'}` : 'assign-closed'}
+        request={selectedAssignRequest}
+        isOpen={!!selectedAssignRequest}
+        onClose={() => setSelectedAssignRequest(null)}
         onSuccess={fetchRequests}
       />
     </div>

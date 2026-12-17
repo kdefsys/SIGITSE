@@ -1,23 +1,65 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
-import type { InspectorOption } from '../types';
+import type {
+  InspectorOption,
+  InspectorScheduleSlot,
+  ItseRequest,
+  VisitType,
+} from '../types';
+import { RequestStatus } from '../types';
+import { formatShortDate, limaTodayIso } from '../utils/request-workflow';
 import { AlertCircleIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
 interface Props {
-  requestId: number | null;
+  request: ItseRequest | null;
   isOpen: boolean;
   onClose: () => void;
   onSuccess: (notice?: string) => void | Promise<void>;
 }
 
-export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuccess }) => {
-  const [inspectorId, setInspectorId] = useState('');
+const VISIT_TYPE_LABELS: Record<VisitType, string> = {
+  INICIAL: 'Visita inicial',
+  CONTINUACION: 'Continuación de diligencia',
+  VERIFICACION_LEVANTAMIENTO: 'Verificación de levantamiento',
+};
+
+export const AssignInspectorModal: React.FC<Props> = ({
+  request,
+  isOpen,
+  onClose,
+  onSuccess,
+}) => {
+  const isReschedule =
+    request?.status === RequestStatus.EN_REVISION || Boolean(request?.activeVisit);
+
+  const [inspectorId, setInspectorId] = useState(() =>
+    request?.inspectorId ? String(request.inspectorId) : '',
+  );
+  const [scheduledDate, setScheduledDate] = useState(
+    () => request?.activeVisit?.scheduledDate.slice(0, 10) ?? limaTodayIso(),
+  );
+  const [startTime, setStartTime] = useState(
+    () => request?.activeVisit?.startTime ?? '09:00',
+  );
+  const [endTime, setEndTime] = useState(
+    () => request?.activeVisit?.endTime ?? '10:30',
+  );
+  const [visitType, setVisitType] = useState<VisitType>(
+    () =>
+      request?.activeVisit?.visitType ??
+      (request?.status === RequestStatus.OBSERVADO
+        ? 'VERIFICACION_LEVANTAMIENTO'
+        : 'INICIAL'),
+  );
+  const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [inspectors, setInspectors] = useState<InspectorOption[]>([]);
   const [loadingInspectors, setLoadingInspectors] = useState(false);
+  const [scheduleSlots, setScheduleSlots] = useState<InspectorScheduleSlot[]>([]);
+  const [loadingSchedule, setLoadingSchedule] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -25,14 +67,12 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
     const load = async () => {
       setLoadingInspectors(true);
       setError('');
-      setInspectorId('');
       try {
         const response = await api.get<InspectorOption[]>('/itse/inspectors');
-        if (active) {
-          setInspectors(response.data);
-          if (response.data.length > 0) {
-            setInspectorId(String(response.data[0].id));
-          }
+        if (!active) return;
+        setInspectors(response.data);
+        if (!request?.inspectorId && response.data.length > 0) {
+          setInspectorId(String(response.data[0].id));
         }
       } catch (err: unknown) {
         if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores.'));
@@ -44,29 +84,78 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
     return () => {
       active = false;
     };
-  }, [isOpen]);
+  }, [isOpen, request?.inspectorId]);
 
-  if (!isOpen || !requestId) return null;
+  useEffect(() => {
+    if (!isOpen || !inspectorId || !scheduledDate) {
+      return;
+    }
+    let active = true;
+    const loadSchedule = async () => {
+      setLoadingSchedule(true);
+      try {
+        const response = await api.get<InspectorScheduleSlot[]>(
+          `/itse/inspectors/${inspectorId}/schedule`,
+          { params: { date: scheduledDate } },
+        );
+        if (active) setScheduleSlots(response.data);
+      } catch {
+        if (active) setScheduleSlots([]);
+      } finally {
+        if (active) setLoadingSchedule(false);
+      }
+    };
+    void loadSchedule();
+    return () => {
+      active = false;
+    };
+  }, [isOpen, inspectorId, scheduledDate]);
+
+  if (!isOpen || !request) return null;
+
+  const otherSlots =
+    !inspectorId || !scheduledDate
+      ? []
+      : scheduleSlots.filter((slot) => slot.itseRequestId !== request.id);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setError('');
 
+    if (!scheduledDate || !startTime || !endTime) {
+      setError('Completa la fecha, hora de inicio y hora de fin de la visita.');
+      return;
+    }
+    if (endTime <= startTime) {
+      setError('La hora de fin debe ser posterior a la hora de inicio.');
+      return;
+    }
+    if (isReschedule && !notes.trim()) {
+      setError('Indica el motivo de la reprogramación o reasignación de visita.');
+      return;
+    }
+
+    setLoading(true);
     try {
-      await api.patch(`/itse/${requestId}/assign-inspector`, {
+      await api.patch(`/itse/${request.id}/assign-inspector`, {
         inspectorId: Number.parseInt(inspectorId, 10),
+        scheduledDate,
+        startTime,
+        endTime,
+        visitType,
+        notes: notes.trim() || undefined,
       });
 
       const chosen = inspectors.find((item) => String(item.id) === inspectorId);
+      const ref = request.expedienteNumber ?? `#${request.id}`;
       await onSuccess(
         chosen
-          ? `Inspector ${chosen.name} asignado al expediente #${requestId}.`
-          : `Inspector asignado al expediente #${requestId}.`,
+          ? `Visita ${isReschedule ? 'reprogramada' : 'programada'} con ${chosen.name} para el ${formatShortDate(scheduledDate)} (${startTime}-${endTime}) en ${ref}.`
+          : `Visita actualizada en ${ref}.`,
       );
       onClose();
     } catch (err: unknown) {
-      setError(errorMessage(err, 'Error al asignar el inspector.'));
+      setError(errorMessage(err, 'No se pudo programar la visita del inspector.'));
     } finally {
       setLoading(false);
     }
@@ -76,12 +165,22 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      size="md"
       busy={loading}
-      title={`Asignar inspector · Expediente #${requestId}`}
-      subtitle="Selecciona al inspector técnico disponible para realizar la diligencia en campo."
+      title={
+        isReschedule
+          ? `Reprogramar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+          : `Asignar inspector y agendar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+      }
+      subtitle={`${request.title} · El sistema valida que el inspector no tenga cruces de horario en esa fecha.`}
       footer={
         <>
-          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
+          <button
+            type="button"
+            className="ds-btn ds-btn-md ds-btn-secondary"
+            onClick={onClose}
+            disabled={loading}
+          >
             Cancelar
           </button>
           <button
@@ -91,7 +190,11 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
             className="ds-btn ds-btn-md ds-btn-primary"
             aria-busy={loading}
           >
-            {loading ? 'Asignando...' : 'Confirmar asignación'}
+            {loading
+              ? 'Guardando agenda...'
+              : isReschedule
+                ? 'Confirmar reprogramación'
+                : 'Confirmar asignación y agenda'}
           </button>
         </>
       }
@@ -104,9 +207,9 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
       )}
 
       <form id="assign-inspector-form" onSubmit={handleSubmit}>
-        <div className="ds-field" style={{ marginBottom: 0 }}>
+        <div className="ds-field">
           <label htmlFor="assigned-inspector" className="ds-label">
-            Inspector disponible
+            Inspector disponible <span className="ds-required" aria-hidden="true">*</span>
           </label>
           <select
             id="assigned-inspector"
@@ -116,20 +219,151 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
             className="ds-select"
             disabled={loadingInspectors || loading}
           >
-            <option value="">{loadingInspectors ? 'Cargando inspectores...' : 'Selecciona un inspector'}</option>
+            <option value="">
+              {loadingInspectors ? 'Cargando inspectores...' : 'Selecciona un inspector'}
+            </option>
             {inspectors.map((inspector) => (
               <option key={inspector.id} value={inspector.id}>
                 {inspector.name} ({inspector.activeAssignments}{' '}
-                {inspector.activeAssignments === 1 ? 'expediente activo' : 'expedientes activos'})
+                {inspector.activeAssignments === 1
+                  ? 'expediente activo'
+                  : 'expedientes activos'}
+                )
               </option>
             ))}
           </select>
-          {!loadingInspectors && inspectors.length > 0 && (
+          {!loadingInspectors && inspectors.length > 0 && !request.inspectorId && (
             <span className="ds-helper">Preseleccionado el inspector con menor carga activa.</span>
           )}
           {!loadingInspectors && inspectors.length === 0 && (
             <span className="ds-error-text">No hay inspectores registrados en el sistema.</span>
           )}
+        </div>
+
+        <div className="ds-field-grid">
+          <div className="ds-field">
+            <label htmlFor="visit-date" className="ds-label">
+              Fecha de visita <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="visit-date"
+              type="date"
+              required
+              className="ds-input"
+              value={scheduledDate}
+              onChange={(event) => setScheduledDate(event.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <div className="ds-field">
+            <label htmlFor="visit-type" className="ds-label">
+              Tipo de diligencia
+            </label>
+            <select
+              id="visit-type"
+              className="ds-select"
+              value={visitType}
+              onChange={(event) => setVisitType(event.target.value as VisitType)}
+              disabled={loading}
+            >
+              {(Object.keys(VISIT_TYPE_LABELS) as VisitType[]).map((value) => (
+                <option key={value} value={value}>
+                  {VISIT_TYPE_LABELS[value]}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="ds-field-grid">
+          <div className="ds-field">
+            <label htmlFor="visit-start-time" className="ds-label">
+              Hora de inicio <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="visit-start-time"
+              type="time"
+              required
+              className="ds-input"
+              value={startTime}
+              onChange={(event) => setStartTime(event.target.value)}
+              disabled={loading}
+            />
+          </div>
+
+          <div className="ds-field">
+            <label htmlFor="visit-end-time" className="ds-label">
+              Hora de fin <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="visit-end-time"
+              type="time"
+              required
+              className="ds-input"
+              value={endTime}
+              onChange={(event) => setEndTime(event.target.value)}
+              disabled={loading}
+            />
+          </div>
+        </div>
+
+        <div
+          style={{
+            marginBottom: 'var(--ds-space-200)',
+            padding: 'var(--ds-space-150)',
+            border: '1px solid var(--ds-border)',
+            borderRadius: 'var(--ds-radius-md)',
+            background: 'var(--ds-surface-subtle)',
+            fontSize: 'var(--ds-text-body-sm)',
+          }}
+        >
+          <strong style={{ display: 'block', marginBottom: '4px', color: 'var(--ds-text)' }}>
+            Agenda del inspector para {scheduledDate ? formatShortDate(scheduledDate) : 'la fecha elegida'}
+          </strong>
+          {loadingSchedule ? (
+            <span style={{ color: 'var(--ds-text-subtlest)' }}>Consultando agenda...</span>
+          ) : otherSlots.length === 0 ? (
+            <span style={{ color: 'var(--ds-text-success)' }}>
+              Sin otras visitas programadas en esta fecha.
+            </span>
+          ) : (
+            <ul style={{ margin: '4px 0 0', paddingLeft: '1.15rem', color: 'var(--ds-text-subtle)' }}>
+              {otherSlots.map((slot) => (
+                <li key={slot.id}>
+                  <span className="mono" style={{ fontWeight: 600 }}>
+                    {slot.startTime}–{slot.endTime}
+                  </span>{' '}
+                  · {slot.expedienteNumber ?? `#${slot.itseRequestId}`} ({slot.requestTitle})
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="ds-field" style={{ marginBottom: 0 }}>
+          <label htmlFor="visit-notes" className="ds-label">
+            {isReschedule ? (
+              <>
+                Motivo de la reprogramación / reasignación <span className="ds-required" aria-hidden="true">*</span>
+              </>
+            ) : (
+              'Indicaciones para la visita (opcional)'
+            )}
+          </label>
+          <textarea
+            id="visit-notes"
+            className="ds-textarea"
+            rows={2}
+            required={isReschedule}
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder={
+              isReschedule
+                ? 'Indica por qué se cambia el horario o el inspector asignado...'
+                : 'Ej. Coordinar ingreso por puerta principal en horario de atención.'
+            }
+          />
         </div>
       </form>
     </Modal>

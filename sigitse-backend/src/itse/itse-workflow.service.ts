@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -11,6 +10,7 @@ import {
   RequestStatus,
   RiskLevel,
   Role,
+  VisitStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
@@ -34,10 +34,10 @@ import {
 } from './itse-access.helper';
 import {
   assertStatusTransition,
-  isAssignableStatus,
   isReviewableStatus,
   isTerminalStatus,
 } from './itse-state-machine';
+import { ItseVisitsService } from './itse-visits.service';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { getProcedureFee } from './payment-catalog';
@@ -53,6 +53,7 @@ export class ItseWorkflowService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    private readonly visitsService: ItseVisitsService,
   ) {}
 
   async classifyRisk(
@@ -127,69 +128,18 @@ export class ItseWorkflowService {
     return findItseRequestDetail(this.prisma, id, userId, role);
   }
 
-  async assignInspector(
+  assignInspector(
     itseRequestId: number,
     dto: AssignInspectorDto,
     role: Role,
     userId: number,
   ) {
-    if (role !== Role.FUNCIONARIO) {
-      throw new ForbiddenException(
-        'Solo un funcionario puede asignar inspectores.',
-      );
-    }
-
-    const inspector = await this.prisma.user.findUnique({
-      where: { id: dto.inspectorId },
-    });
-
-    if (!inspector || inspector.role !== Role.INSPECTOR) {
-      throw new BadRequestException(
-        'El usuario seleccionado no tiene el rol de INSPECTOR.',
-      );
-    }
-
-    const currentRequest = await this.prisma.itseRequest.findUnique({
-      where: { id: itseRequestId },
-      select: { status: true },
-    });
-    if (!currentRequest) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (!isAssignableStatus(currentRequest.status)) {
-      throw new ConflictException(
-        'Solo se puede asignar inspector a una solicitud presentada.',
-      );
-    }
-    assertStatusTransition(
-      currentRequest.status,
-      RequestStatus.EN_REVISION,
-      'Solo se puede asignar inspector a una solicitud presentada.',
+    return this.visitsService.assignAndSchedule(
+      itseRequestId,
+      dto,
+      role,
+      userId,
     );
-
-    return this.prisma.$transaction(async (transaction) => {
-      const request = await transaction.itseRequest.update({
-        where: { id: itseRequestId },
-        data: {
-          inspectorId: dto.inspectorId,
-          status: RequestStatus.EN_REVISION,
-          inspectionResult: null,
-          inspectionObservation: null,
-          inspectionRespondedAt: null,
-          inspectionChecklist: Prisma.DbNull,
-        },
-      });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: itseRequestId,
-        actorId: userId,
-        action: HISTORY_ACTION.INSPECTOR_ASSIGNED,
-        description: `Inspector ${inspector.name} asignado a la solicitud.`,
-        fromStatus: currentRequest.status,
-        toStatus: request.status,
-      });
-      return request;
-    });
   }
 
   async recordInspectionResult(
@@ -237,6 +187,28 @@ export class ItseWorkflowService {
             : {}),
         },
       });
+      const visitRepo = (
+        transaction as unknown as {
+          inspectionVisit?: {
+            updateMany?: (args: {
+              where: {
+                itseRequestId: number;
+                status: { in: VisitStatus[] };
+              };
+              data: { status: VisitStatus };
+            }) => Promise<unknown>;
+          };
+        }
+      ).inspectionVisit;
+      if (visitRepo?.updateMany) {
+        await visitRepo.updateMany({
+          where: {
+            itseRequestId: id,
+            status: { in: [VisitStatus.PROGRAMADA, VisitStatus.INICIADA] },
+          },
+          data: { status: VisitStatus.FINALIZADA },
+        });
+      }
       await this.requestStatusSubject.notify({
         transaction,
         requestId: id,

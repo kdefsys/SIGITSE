@@ -129,6 +129,12 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                         )}
                       </span>
                     )}
+                  {request.activeVisit && (
+                    <span className="tnum">
+                      Visita: {formatShortDate(request.activeVisit.scheduledDate)} · {request.activeVisit.startTime}–
+                      {request.activeVisit.endTime}
+                    </span>
+                  )}
                 </div>
               </div>
 

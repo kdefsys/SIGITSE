@@ -4,6 +4,7 @@ import { ItseService } from './itse.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
+import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
@@ -19,6 +20,7 @@ describe('ItseController', () => {
         ItseDocumentReviewService,
         ItseDocumentsService,
         ItsePaymentsService,
+        ItseVisitsService,
         ItseWorkflowService,
         {
           provide: PrismaService,
