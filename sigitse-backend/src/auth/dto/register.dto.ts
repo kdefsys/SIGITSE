@@ -29,6 +29,7 @@ export class RegisterDto {
   email: string;
 
   @IsString()
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @MinLength(12, { message: 'La contraseña debe tener al menos 12 caracteres.' })
+  @MaxLength(72, { message: 'La contraseña no puede superar 72 caracteres.' })
   password: string;
 }

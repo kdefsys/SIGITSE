@@ -406,9 +406,10 @@ export const Login: React.FC = () => {
                               setPasswordMismatch(false);
                             }}
                             autoComplete="new-password"
-                            minLength={6}
+                            minLength={12}
+                            maxLength={72}
                             required
-                            placeholder="Mínimo 6 caracteres"
+                            placeholder="Mínimo 12 caracteres"
                           />
                         </div>
 
@@ -426,7 +427,8 @@ export const Login: React.FC = () => {
                               setPasswordMismatch(false);
                             }}
                             autoComplete="new-password"
-                            minLength={6}
+                            minLength={12}
+                            maxLength={72}
                             aria-invalid={passwordMismatch}
                             required
                             placeholder="Repite tu contraseña"
