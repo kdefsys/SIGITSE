@@ -519,6 +519,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             {step > 1 && (
               <button
+                key="wizard-prev"
                 type="button"
                 className="btn btn-secondary"
                 disabled={loading}
@@ -531,11 +532,18 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
               </button>
             )}
             {step < 3 ? (
-              <button type="button" className="btn-primary" disabled={loading} onClick={goNextStep}>
+              <button
+                key="wizard-next"
+                type="button"
+                className="btn-primary"
+                disabled={loading}
+                onClick={goNextStep}
+              >
                 Siguiente <ChevronRightIcon />
               </button>
             ) : (
               <button
+                key="wizard-submit"
                 type="submit"
                 form="create-request-wizard-form"
                 className="btn-primary"
@@ -761,6 +769,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                               ),
                             }));
                           }
+                          setError('');
                           setFunctionsError('');
                           setRiskDeclarationError('');
                         }}
@@ -835,6 +844,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                                         ...current,
                                         criteria: { ...current.criteria, [code]: answer },
                                       }));
+                                      setError('');
                                       setRiskDeclarationError('');
                                     }}
                                   />
@@ -868,6 +878,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                                   ...current,
                                   additionalFactors: { ...current.additionalFactors, [name]: answer },
                                 }));
+                                setError('');
                                 setRiskDeclarationError('');
                               }}
                             />
@@ -889,6 +900,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                     checked={riskDeclaration.declarationAccepted}
                     onChange={(event) => {
                       setRiskDeclaration((current) => ({ ...current, declarationAccepted: event.target.checked }));
+                      setError('');
                       setRiskDeclarationError('');
                     }}
                     style={{ marginTop: '0.2rem' }}
