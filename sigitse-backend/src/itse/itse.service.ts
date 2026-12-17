@@ -16,12 +16,15 @@ import { calculateDueDate, dateOnlyUtc, limaDate } from './business-calendar';
 import { AnnulPaymentDto } from './dto/annul-payment.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { ClassifyRiskDto } from './dto/classify-risk.dto';
+import { CreateDocumentRequirementDto } from './dto/create-document-requirement.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import {
   itseRequestResponseInclude,
   toItseRequestResponseDto,
 } from './dto/itse-request-response.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
+import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
+import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
@@ -30,6 +33,7 @@ import {
   canAccessItseRequest,
   findItseRequestDetail,
 } from './itse-access.helper';
+import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { assertStatusTransition } from './itse-state-machine';
@@ -50,6 +54,7 @@ export class ItseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    private readonly documentReviewService: ItseDocumentReviewService,
     private readonly documentsService: ItseDocumentsService,
     private readonly paymentsService: ItsePaymentsService,
     private readonly workflowService: ItseWorkflowService,
@@ -724,6 +729,64 @@ export class ItseService {
 
   getCargoForDownload(requestId: number, userId: number, role: Role) {
     return this.documentsService.getCargoForDownload(requestId, userId, role);
+  }
+
+  createDocumentRequirement(
+    requestId: number,
+    dto: CreateDocumentRequirementDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.documentReviewService.createRequirement(
+      requestId,
+      dto,
+      userId,
+      role,
+    );
+  }
+
+  attachDocumentSubsanationFile(
+    requestId: number,
+    file: Express.Multer.File,
+    documentType: string | undefined,
+    userId: number,
+    role: Role,
+  ) {
+    return this.documentReviewService.attachSubsanationDocument(
+      requestId,
+      file,
+      documentType,
+      userId,
+      role,
+    );
+  }
+
+  respondDocumentRequirement(
+    requestId: number,
+    dto: RespondDocumentRequirementDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.documentReviewService.respondRequirement(
+      requestId,
+      dto,
+      userId,
+      role,
+    );
+  }
+
+  resolveDocumentRequirement(
+    requestId: number,
+    dto: ResolveDocumentRequirementDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.documentReviewService.resolveRequirement(
+      requestId,
+      dto,
+      userId,
+      role,
+    );
   }
 
   private async getApplicantProfile(userId: number) {

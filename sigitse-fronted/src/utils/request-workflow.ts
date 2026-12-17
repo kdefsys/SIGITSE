@@ -5,6 +5,8 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
   [RequestStatus.POR_CLASIFICAR]: 'Por clasificar',
   [RequestStatus.PENDIENTE_PAGO]: 'Pendiente de pago',
   [RequestStatus.PENDIENTE]: 'Presentada',
+  [RequestStatus.SUBSANACION_DOCUMENTAL]: 'Subsanación documental',
+  [RequestStatus.DOCUMENTOS_SUBSANADOS]: 'Documentos subsanados',
   [RequestStatus.EN_REVISION]: 'En inspección',
   [RequestStatus.OBSERVADO]: 'Observado',
   [RequestStatus.APROBADO]: 'Aprobado',
@@ -44,6 +46,8 @@ export interface WorkflowProgress {
 
 const ACTIVE_DEADLINE_STATUSES = new Set<string>([
   RequestStatus.PENDIENTE,
+  RequestStatus.SUBSANACION_DOCUMENTAL,
+  RequestStatus.DOCUMENTOS_SUBSANADOS,
   RequestStatus.EN_REVISION,
   RequestStatus.OBSERVADO,
 ]);
@@ -98,6 +102,15 @@ export function isRequestOverdue(
   return todayIso > request.dueAt.slice(0, 10);
 }
 
+export function isDocumentRequirementOverdue(
+  request: Pick<ItseRequest, 'documentRequirement'>,
+  todayIso: string = limaTodayIso(),
+): boolean {
+  const req = request.documentRequirement;
+  if (!req || req.status !== 'ABIERTO' || !req.dueAt) return false;
+  return todayIso > req.dueAt.slice(0, 10);
+}
+
 export function getWorkflowProgress(status: RequestStatus): WorkflowProgress {
   switch (status) {
     case RequestStatus.BORRADOR:
@@ -133,8 +146,26 @@ export function getWorkflowProgress(status: RequestStatus): WorkflowProgress {
         actor: 'MUNICIPALIDAD',
         actionRequired: false,
         tone: 'wait',
-        headline: 'En trámite municipal · Por asignar inspector',
-        guidance: 'Tu solicitud fue presentada formalmente. La municipalidad asignará un inspector técnico.',
+        headline: 'En trámite municipal · Por revisar o asignar inspector',
+        guidance: 'Tu solicitud fue presentada formalmente. La municipalidad verificará documentos o asignará un inspector.',
+      };
+    case RequestStatus.SUBSANACION_DOCUMENTAL:
+      return {
+        step: 4,
+        actor: 'ADMINISTRADO',
+        actionRequired: true,
+        tone: 'warn',
+        headline: 'Tu turno · Subsanación documental requerida (2 días hábiles)',
+        guidance: 'La municipalidad observó requisitos documentales. Responde y adjunta las correcciones sin eliminar archivos previos.',
+      };
+    case RequestStatus.DOCUMENTOS_SUBSANADOS:
+      return {
+        step: 4,
+        actor: 'MUNICIPALIDAD',
+        actionRequired: false,
+        tone: 'wait',
+        headline: 'En trámite municipal · Subsanación documental en revisión',
+        guidance: 'Tus descargos documentales fueron recibidos. El funcionario evaluará si se acepta cada observación.',
       };
     case RequestStatus.EN_REVISION:
       return {
@@ -179,6 +210,7 @@ export type OperatorFilterKey =
   | 'ALL'
   | 'POR_CLASIFICAR'
   | 'POR_ASIGNAR'
+  | 'DOC_REVIEW'
   | 'LISTOS_DICTAMEN'
   | 'OBSERVADOS'
   | 'VENCIDOS';
@@ -197,6 +229,11 @@ function matchesOperatorFilter(
       return request.status === RequestStatus.POR_CLASIFICAR;
     case 'POR_ASIGNAR':
       return request.status === RequestStatus.PENDIENTE;
+    case 'DOC_REVIEW':
+      return (
+        request.status === RequestStatus.SUBSANACION_DOCUMENTAL ||
+        request.status === RequestStatus.DOCUMENTOS_SUBSANADOS
+      );
     case 'LISTOS_DICTAMEN':
       return (
         request.status === RequestStatus.EN_REVISION &&
@@ -217,6 +254,7 @@ export function computeOperatorFilterCounts(
     ALL: requests.length,
     POR_CLASIFICAR: 0,
     POR_ASIGNAR: 0,
+    DOC_REVIEW: 0,
     LISTOS_DICTAMEN: 0,
     OBSERVADOS: 0,
     VENCIDOS: 0,
@@ -225,6 +263,12 @@ export function computeOperatorFilterCounts(
   for (const request of requests) {
     if (request.status === RequestStatus.POR_CLASIFICAR) counts.POR_CLASIFICAR += 1;
     if (request.status === RequestStatus.PENDIENTE) counts.POR_ASIGNAR += 1;
+    if (
+      request.status === RequestStatus.SUBSANACION_DOCUMENTAL ||
+      request.status === RequestStatus.DOCUMENTOS_SUBSANADOS
+    ) {
+      counts.DOC_REVIEW += 1;
+    }
     if (
       request.status === RequestStatus.EN_REVISION &&
       request.inspectionRespondedAt

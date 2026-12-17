@@ -20,12 +20,16 @@ export function limaDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-export function calculateDueDate(startedAt: Date, holidayDates: Set<string>): Date {
+export function calculateDueDate(
+  startedAt: Date,
+  holidayDates: Set<string>,
+  targetBusinessDays = 9,
+): Date {
   const [year, month, day] = limaDate(startedAt).split('-').map(Number);
   const candidate = new Date(Date.UTC(year, month - 1, day));
   let businessDays = 0;
 
-  while (businessDays < 9) {
+  while (businessDays < targetBusinessDays) {
     candidate.setUTCDate(candidate.getUTCDate() + 1);
     const weekday = candidate.getUTCDay();
     const date = candidate.toISOString().slice(0, 10);

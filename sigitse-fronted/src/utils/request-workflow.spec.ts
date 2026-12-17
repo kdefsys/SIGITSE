@@ -5,6 +5,7 @@ import {
   filterOperatorRequests,
   formatShortDate,
   getWorkflowProgress,
+  isDocumentRequirementOverdue,
   isRequestOverdue,
   isValidEmail,
   RISK_LABELS,
@@ -196,9 +197,48 @@ describe('Operator filtering and counts', () => {
       ALL: 5,
       POR_CLASIFICAR: 1,
       POR_ASIGNAR: 1,
+      DOC_REVIEW: 0,
       LISTOS_DICTAMEN: 1,
       OBSERVADOS: 1,
       VENCIDOS: 2,
+    });
+  });
+
+  it('detects document requirement deadline expiration and tracks new workflow statuses', () => {
+    expect(
+      isDocumentRequirementOverdue(
+        makeRequest({
+          documentRequirement: {
+            id: 1,
+            status: 'ABIERTO',
+            summary: null,
+            publishedAt: '2026-12-10T10:00:00.000Z',
+            dueAt: '2026-12-14',
+            responseText: null,
+            respondedAt: null,
+            isLate: false,
+            resolutionSummary: null,
+            resolvedAt: null,
+            observations: [],
+          },
+        }),
+        '2026-12-15',
+      ),
+    ).toBe(true);
+
+    expect(
+      getWorkflowProgress(RequestStatus.SUBSANACION_DOCUMENTAL),
+    ).toMatchObject({
+      step: 4,
+      actor: 'ADMINISTRADO',
+      actionRequired: true,
+    });
+    expect(
+      getWorkflowProgress(RequestStatus.DOCUMENTOS_SUBSANADOS),
+    ).toMatchObject({
+      step: 4,
+      actor: 'MUNICIPALIDAD',
+      actionRequired: false,
     });
   });
 

@@ -12,8 +12,17 @@ export const ALLOWED_STATUS_TRANSITIONS: Readonly<
   ],
   [RequestStatus.PENDIENTE_PAGO]: [RequestStatus.PENDIENTE],
   [RequestStatus.PENDIENTE]: [
+    RequestStatus.SUBSANACION_DOCUMENTAL,
     RequestStatus.EN_REVISION,
     RequestStatus.OBSERVADO,
+    RequestStatus.RECHAZADO,
+  ],
+  [RequestStatus.SUBSANACION_DOCUMENTAL]: [
+    RequestStatus.DOCUMENTOS_SUBSANADOS,
+    RequestStatus.RECHAZADO,
+  ],
+  [RequestStatus.DOCUMENTOS_SUBSANADOS]: [
+    RequestStatus.PENDIENTE,
     RequestStatus.RECHAZADO,
   ],
   [RequestStatus.EN_REVISION]: [

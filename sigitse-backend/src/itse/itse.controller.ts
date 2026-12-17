@@ -32,8 +32,11 @@ import { Roles } from '../auth/decorators/roles.decorator';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AnnulPaymentDto } from './dto/annul-payment.dto';
 import { ClassifyRiskDto } from './dto/classify-risk.dto';
+import { CreateDocumentRequirementDto } from './dto/create-document-requirement.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
+import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
+import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import type { Request } from 'express';
@@ -257,6 +260,86 @@ export class ItseController {
         type: document.mimeType,
         disposition: `attachment; filename*=UTF-8''${filename}`,
       },
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Post(':id/document-requirement')
+  createDocumentRequirement(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: CreateDocumentRequirementDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.createDocumentRequirement(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/document-requirement/documents')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (_req, _file, callback) => {
+          callback(null, `subsanacion-doc-${randomUUID()}.pdf`);
+        },
+      }),
+      limits: { fileSize: MAX_PDF_SIZE_BYTES },
+    }),
+  )
+  async uploadDocumentSubsanationFile(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body('documentType') documentType: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Debes seleccionar un archivo PDF.');
+    }
+    return this.itseService.attachDocumentSubsanationFile(
+      id,
+      file,
+      documentType,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/document-requirement/respond')
+  respondDocumentRequirement(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RespondDocumentRequirementDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.respondDocumentRequirement(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Post(':id/document-requirement/resolve')
+  resolveDocumentRequirement(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ResolveDocumentRequirementDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.resolveDocumentRequirement(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
     );
   }
 

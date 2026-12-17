@@ -10,6 +10,7 @@ import {
   SIMULATED_PAYMENT_NOTICE,
 } from '../itse-options';
 import { riskCriterionOptions } from '../risk-declaration-options';
+import { documentObservationTargetLabel } from '../document-review-options';
 import { inspectionCategoryLabel } from '../inspection-checklist-options';
 import { PROCEDURE_SHORT_CODE, RISK_LABELS } from '../utils/request-workflow';
 import { AlertCircleIcon, ChevronLeftIcon } from './ui/Icons';
@@ -45,6 +46,11 @@ const ACTION_LABELS: Record<string, string> = {
   CLASIFICACION_SOLICITADA: 'Clasificación de riesgo solicitada',
   RIESGO_CLASIFICADO: 'Nivel de riesgo clasificado (Anexo 3)',
   SOLICITUD_PRESENTADA: 'Solicitud presentada formalmente',
+  REQUERIMIENTO_DOCUMENTAL_EMITIDO: 'Requerimiento documental único emitido',
+  DOCUMENTO_SUBSANACION_ADJUNTADO: 'Documento de subsanación adjuntado',
+  SUBSANACION_DOCUMENTAL_ENVIADA: 'Respuesta documental enviada',
+  SUBSANACION_DOCUMENTAL_ACEPTADA: 'Subsanación documental aceptada',
+  CIERRE_DOCUMENTAL_MOTIVADO: 'Cierre documental desfavorable',
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
   PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
@@ -672,6 +678,122 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </section>
               )}
 
+              {request.documentRequirement && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Revisión documental (requerimiento único · 2 días hábiles)
+                      </h2>
+                      <p className="ds-panel-subtitle">
+                        Publicado el {formatDate(request.documentRequirement.publishedAt)} · Vencimiento:{' '}
+                        {formatDate(request.documentRequirement.dueAt)}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        className={`ds-lozenge ${
+                          request.documentRequirement.status === 'ACEPTADO'
+                            ? 'ds-lozenge-success'
+                            : request.documentRequirement.status === 'RECHAZADO' ||
+                                request.documentRequirement.status === 'VENCIDO_CERRADO'
+                              ? 'ds-lozenge-danger'
+                              : request.documentRequirement.status === 'RESPONDIDO'
+                                ? 'ds-lozenge-info'
+                                : 'ds-lozenge-warning'
+                        }`}
+                      >
+                        {request.documentRequirement.status === 'ACEPTADO'
+                          ? 'Subsanación aceptada'
+                          : request.documentRequirement.status === 'RECHAZADO'
+                            ? 'Cerrado desfavorable'
+                            : request.documentRequirement.status === 'VENCIDO_CERRADO'
+                              ? 'Cerrado por vencimiento'
+                              : request.documentRequirement.status === 'RESPONDIDO'
+                                ? 'Respondido'
+                                : 'Pendiente de respuesta'}
+                      </span>
+                      {request.documentRequirement.isLate && (
+                        <span className="ds-lozenge ds-lozenge-warning">Respuesta tardía</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="ds-panel-body">
+                    {request.documentRequirement.summary && (
+                      <p style={{ fontSize: 'var(--ds-text-body)', marginBottom: 'var(--ds-space-150)' }}>
+                        <strong>Nota general:</strong> {request.documentRequirement.summary}
+                      </p>
+                    )}
+
+                    <ul className="ds-doc-list">
+                      {request.documentRequirement.observations.map((obs, idx) => (
+                        <li key={obs.id} className="ds-doc-item" style={{ alignItems: 'flex-start' }}>
+                          <div className="ds-doc-meta">
+                            <strong>
+                              {idx + 1}. {documentObservationTargetLabel(obs.targetField)}
+                            </strong>
+                            <span>
+                              <strong>Defecto:</strong> {obs.defect}
+                            </span>
+                            <span>
+                              <strong>Corrección solicitada:</strong> {obs.requestedCorrection}
+                            </span>
+                            {obs.resolutionNote && (
+                              <span>
+                                <strong>Decisión:</strong> {obs.resolutionNote}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`ds-lozenge ${
+                              obs.resolutionStatus === 'ACEPTADA'
+                                ? 'ds-lozenge-success'
+                                : obs.resolutionStatus === 'MANTENIDA'
+                                  ? 'ds-lozenge-danger'
+                                  : 'ds-lozenge-neutral'
+                            }`}
+                          >
+                            {obs.resolutionStatus === 'ACEPTADA'
+                              ? 'Aceptada'
+                              : obs.resolutionStatus === 'MANTENIDA'
+                                ? 'Mantenida'
+                                : 'Pendiente'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    {request.documentRequirement.responseText && (
+                      <div style={{ marginTop: 'var(--ds-space-200)' }}>
+                        <h3 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '4px' }}>
+                          Respuesta del administrado
+                          {request.documentRequirement.respondedAt
+                            ? ` (${formatDate(request.documentRequirement.respondedAt)})`
+                            : ''}
+                        </h3>
+                        <p style={{ fontSize: 'var(--ds-text-body)', whiteSpace: 'pre-wrap' }}>
+                          {request.documentRequirement.responseText}
+                        </p>
+                      </div>
+                    )}
+
+                    {request.documentRequirement.resolutionSummary && (
+                      <div style={{ marginTop: 'var(--ds-space-150)' }}>
+                        <h3 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '4px' }}>
+                          Resolución municipal
+                        </h3>
+                        <p style={{ fontSize: 'var(--ds-text-body)', whiteSpace: 'pre-wrap' }}>
+                          {request.documentRequirement.resolutionSummary}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
               {request.subsanationSubmittedAt && request.subsanationNote && (
                 <section className="ds-panel">
                   <div className="ds-panel-header">
@@ -690,6 +812,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
 
               {!request.riskLevel &&
                 !request.establishmentRiskDeclaration &&
+                !request.documentRequirement &&
                 !request.inspectionRespondedAt &&
                 !request.reviewObservation && (
                   <div className="ds-panel">
@@ -812,12 +935,21 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                       {request.documents?.map((item) => (
                         <li key={item.id} className="ds-doc-item">
                           <div className="ds-doc-meta">
-                            <strong>{item.originalName}</strong>
+                            <strong>
+                              {item.originalName}{' '}
+                              {(item.version ?? 1) > 1 && (
+                                <span className="ds-lozenge ds-lozenge-info" style={{ marginLeft: '4px' }}>
+                                  v{item.version}
+                                </span>
+                              )}
+                            </strong>
                             <span>
                               {item.documentType === 'DECLARACION_JURADA'
                                 ? 'Declaración Jurada (Anexo 4)'
-                                : 'Documento adjunto'}{' '}
-                              · {formatDate(item.createdAt)} · {(item.size / 1024).toFixed(1)} KB
+                                : item.documentType === 'SUBSANACION_DOCUMENTAL'
+                                  ? 'Subsanación documental'
+                                  : 'Documento adjunto'}{' '}
+                              · v{item.version ?? 1} · {formatDate(item.createdAt)} · {(item.size / 1024).toFixed(1)} KB
                             </span>
                           </div>
                           <button

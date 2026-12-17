@@ -7,6 +7,8 @@ const STATUS_TONE: Record<RequestStatus, string> = {
   [RequestStatus.POR_CLASIFICAR]: 'ds-lozenge-info',
   [RequestStatus.PENDIENTE_PAGO]: 'ds-lozenge-warning',
   [RequestStatus.PENDIENTE]: 'ds-lozenge-info',
+  [RequestStatus.SUBSANACION_DOCUMENTAL]: 'ds-lozenge-warning',
+  [RequestStatus.DOCUMENTOS_SUBSANADOS]: 'ds-lozenge-info',
   [RequestStatus.EN_REVISION]: 'ds-lozenge-info',
   [RequestStatus.OBSERVADO]: 'ds-lozenge-warning',
   [RequestStatus.APROBADO]: 'ds-lozenge-success',

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 import { ItseController } from './itse.controller';
+import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { ItseService } from './itse.service';
@@ -12,6 +13,7 @@ import { ItseRequestStatusSubject } from './observers/itse-request-status.subjec
   controllers: [ItseController],
   providers: [
     ItseService,
+    ItseDocumentReviewService,
     ItseDocumentsService,
     ItsePaymentsService,
     ItseWorkflowService,

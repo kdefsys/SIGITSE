@@ -1,5 +1,7 @@
 import {
   ApplicantCondition,
+  DocumentObservationStatus,
+  DocumentRequirementStatus,
   DocumentType,
   EstablishmentFunction,
   ItseApplicationCase,
@@ -35,12 +37,46 @@ export const itseRequestResponseInclude = {
     select: {
       id: true,
       documentType: true,
+      version: true,
+      documentRequirementId: true,
       originalName: true,
       mimeType: true,
       size: true,
       createdAt: true,
     },
     orderBy: { createdAt: 'desc' },
+  },
+  documentRequirement: {
+    select: {
+      id: true,
+      status: true,
+      summary: true,
+      publishedAt: true,
+      dueAt: true,
+      createdBy: { select: { id: true, name: true, email: true } },
+      responseText: true,
+      respondedAt: true,
+      respondedBy: { select: { id: true, name: true, email: true } },
+      isLate: true,
+      resolutionSummary: true,
+      resolvedAt: true,
+      resolvedBy: { select: { id: true, name: true, email: true } },
+      observations: {
+        select: {
+          id: true,
+          targetField: true,
+          defect: true,
+          requestedCorrection: true,
+          resolutionStatus: true,
+          resolutionNote: true,
+          resolvedAt: true,
+          author: { select: { id: true, name: true, email: true } },
+          resolvedBy: { select: { id: true, name: true, email: true } },
+          createdAt: true,
+        },
+        orderBy: { id: 'asc' },
+      },
+    },
   },
   history: {
     include: { actor: { select: { id: true, name: true } } },
@@ -61,10 +97,42 @@ export interface ItseRequestPersonDto {
 export interface ItseRequestDocumentDto {
   id: number;
   documentType: DocumentType;
+  version: number;
+  documentRequirementId: number | null;
   originalName: string;
   mimeType: string;
   size: number;
   createdAt: Date;
+}
+
+export interface DocumentObservationDto {
+  id: number;
+  targetField: string;
+  defect: string;
+  requestedCorrection: string;
+  resolutionStatus: DocumentObservationStatus;
+  resolutionNote: string | null;
+  resolvedAt: Date | null;
+  author: ItseRequestPersonDto | null;
+  resolvedBy: ItseRequestPersonDto | null;
+  createdAt: Date;
+}
+
+export interface DocumentRequirementDto {
+  id: number;
+  status: DocumentRequirementStatus;
+  summary: string | null;
+  publishedAt: Date;
+  dueAt: Date;
+  createdBy: ItseRequestPersonDto | null;
+  responseText: string | null;
+  respondedAt: Date | null;
+  respondedBy: ItseRequestPersonDto | null;
+  isLate: boolean;
+  resolutionSummary: string | null;
+  resolvedAt: Date | null;
+  resolvedBy: ItseRequestPersonDto | null;
+  observations: DocumentObservationDto[];
 }
 
 export interface ItseRequestPaymentDto {
@@ -137,6 +205,7 @@ export interface ItseRequestResponseDto {
   reviewCategories: string[];
   subsanationNote: string | null;
   subsanationSubmittedAt: Date | null;
+  documentRequirement: DocumentRequirementDto | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -201,6 +270,7 @@ export function toItseRequestResponseDto(
     reviewCategories: request.reviewCategories,
     subsanationNote: request.subsanationNote,
     subsanationSubmittedAt: request.subsanationSubmittedAt,
+    documentRequirement: request.documentRequirement ?? null,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

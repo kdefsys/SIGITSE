@@ -14,6 +14,8 @@ export const RequestStatus = {
   POR_CLASIFICAR: 'POR_CLASIFICAR',
   PENDIENTE_PAGO: 'PENDIENTE_PAGO',
   PENDIENTE: 'PENDIENTE',
+  SUBSANACION_DOCUMENTAL: 'SUBSANACION_DOCUMENTAL',
+  DOCUMENTOS_SUBSANADOS: 'DOCUMENTOS_SUBSANADOS',
   EN_REVISION: 'EN_REVISION',
   OBSERVADO: 'OBSERVADO',
   APROBADO: 'APROBADO',
@@ -97,9 +99,50 @@ export interface Payment {
   createdAt?: string;
 }
 
+export type DocumentRequirementStatus =
+  | 'ABIERTO'
+  | 'RESPONDIDO'
+  | 'ACEPTADO'
+  | 'RECHAZADO'
+  | 'VENCIDO_CERRADO';
+
+export type DocumentObservationStatus = 'PENDIENTE' | 'ACEPTADA' | 'MANTENIDA';
+
+export interface DocumentObservation {
+  id: number;
+  targetField: string;
+  defect: string;
+  requestedCorrection: string;
+  resolutionStatus: DocumentObservationStatus;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  author?: Pick<User, 'id' | 'name' | 'email'> | null;
+  resolvedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  createdAt: string;
+}
+
+export interface DocumentRequirement {
+  id: number;
+  status: DocumentRequirementStatus;
+  summary: string | null;
+  publishedAt: string;
+  dueAt: string;
+  createdBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  responseText: string | null;
+  respondedAt: string | null;
+  respondedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  isLate: boolean;
+  resolutionSummary: string | null;
+  resolvedAt: string | null;
+  resolvedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  observations: DocumentObservation[];
+}
+
 export interface ItseDocument {
   id: number;
-  documentType?: 'DECLARACION_JURADA' | 'OTRO';
+  documentType?: 'DECLARACION_JURADA' | 'SUBSANACION_DOCUMENTAL' | 'OTRO';
+  version?: number;
+  documentRequirementId?: number | null;
   originalName: string;
   mimeType: string;
   size: number;
@@ -168,6 +211,7 @@ export interface ItseRequest {
   reviewCategories?: string[];
   subsanationNote?: string | null;
   subsanationSubmittedAt?: string | null;
+  documentRequirement?: DocumentRequirement | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment | null;
