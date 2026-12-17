@@ -97,7 +97,7 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                     className="mono"
                     style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)', fontWeight: 600 }}
                   >
-                    #{request.id}
+                    {request.expedienteNumber ? `${request.expedienteNumber} · #${request.id}` : `#${request.id}`}
                   </span>
                   <h3 className="ds-request-card-title">{request.title}</h3>
                 </div>

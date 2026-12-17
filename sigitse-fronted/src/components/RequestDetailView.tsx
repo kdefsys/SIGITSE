@@ -44,6 +44,7 @@ function limaToday() {
 const ACTION_LABELS: Record<string, string> = {
   CLASIFICACION_SOLICITADA: 'Clasificación de riesgo solicitada',
   RIESGO_CLASIFICADO: 'Nivel de riesgo clasificado (Anexo 3)',
+  SOLICITUD_PRESENTADA: 'Solicitud presentada formalmente',
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
   PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
@@ -77,7 +78,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
   const [activeTab, setActiveTab] = useState<DetailTab>('resumen');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [downloadingTarget, setDownloadingTarget] = useState<number | 'cargo' | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -105,13 +106,11 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
     };
   }, [requestId]);
 
-  const downloadDocument = async (documentId: number, filename: string) => {
-    setDownloadingId(documentId);
+  const downloadAttachment = async (endpoint: string, filename: string, target: number | 'cargo', fallbackError: string) => {
+    setDownloadingTarget(target);
     setError('');
     try {
-      const { data } = await api.get<Blob>(`/itse/${requestId}/documents/${documentId}/download`, {
-        responseType: 'blob',
-      });
+      const { data } = await api.get<Blob>(endpoint, { responseType: 'blob' });
       const url = URL.createObjectURL(data);
       const link = document.createElement('a');
       link.href = url;
@@ -122,13 +121,9 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
       const message = isAxiosError<{ message?: string | string[] }>(cause)
         ? cause.response?.data?.message
         : undefined;
-      setError(
-        Array.isArray(message)
-          ? message.join('. ')
-          : (message ?? 'No se pudo descargar el documento.'),
-      );
+      setError(Array.isArray(message) ? message.join('. ') : (message ?? fallbackError));
     } finally {
-      setDownloadingId(null);
+      setDownloadingTarget(null);
     }
   };
 
@@ -153,6 +148,8 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
   );
 
   const docsCount = request?.documents?.length ?? 0;
+  const hasCargoDoc = Boolean(request?.hasCargo || request?.expedienteNumber);
+  const totalDocsCount = docsCount + (hasCargoDoc ? 1 : 0);
   const historyCount = request?.history?.length ?? 0;
 
   return (
@@ -199,7 +196,9 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                       color: 'var(--ds-text-subtlest)',
                     }}
                   >
-                    Expediente ITSE #{request.id}
+                    {request.expedienteNumber
+                      ? `Expediente ${request.expedienteNumber} · Solicitud #${request.id}`
+                      : `Solicitud ITSE #${request.id}`}
                   </span>
                   <h1
                     id="detail-request-title"
@@ -216,6 +215,23 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {(request.hasCargo || request.expedienteNumber) && (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-sm ds-btn-secondary"
+                      disabled={downloadingTarget !== null}
+                      onClick={() =>
+                        void downloadAttachment(
+                          `/itse/${requestId}/cargo/download`,
+                          `cargo-${request.expedienteNumber ?? request.id}.pdf`,
+                          'cargo',
+                          'No se pudo descargar el cargo de recepción.',
+                        )
+                      }
+                    >
+                      {downloadingTarget === 'cargo' ? 'Descargando cargo...' : 'Descargar cargo (PDF)'}
+                    </button>
+                  )}
                   {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
                   <StatusBadge status={request.status} />
                   {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
@@ -287,7 +303,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 onClick={() => setActiveTab('pagos')}
               >
                 <span>Pago y documentos</span>
-                <span className="ds-filter-tab-count">{docsCount}</span>
+                <span className="ds-filter-tab-count">{totalDocsCount}</span>
               </button>
               <button
                 id="detail-tab-historial"
@@ -756,13 +772,44 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
               <section className="ds-panel">
                 <div className="ds-panel-header">
                   <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                    Documentos ({docsCount})
+                    Documentos ({totalDocsCount})
                   </h2>
                 </div>
                 <div className="ds-panel-body">
-                  {request.documents?.length ? (
+                  {(request.hasCargo || request.expedienteNumber || request.documents?.length) ? (
                     <ul className="ds-doc-list">
-                      {request.documents.map((item) => (
+                      {(request.hasCargo || request.expedienteNumber) && (
+                        <li className="ds-doc-item">
+                          <div className="ds-doc-meta">
+                            <strong>
+                              Cargo de recepción de solicitud ITSE (
+                              <span className="mono">{request.expedienteNumber ?? `#${request.id}`}</span>)
+                            </strong>
+                            <span>
+                              Constancia oficial generada por el sistema ·{' '}
+                              {request.submittedAt || request.startedAt
+                                ? formatDate((request.submittedAt ?? request.startedAt) as string)
+                                : 'Presentación confirmada'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-primary"
+                            disabled={downloadingTarget !== null}
+                            onClick={() =>
+                              void downloadAttachment(
+                                `/itse/${requestId}/cargo/download`,
+                                `cargo-${request.expedienteNumber ?? request.id}.pdf`,
+                                'cargo',
+                                'No se pudo descargar el cargo de recepción.',
+                              )
+                            }
+                          >
+                            {downloadingTarget === 'cargo' ? 'Descargando...' : 'Descargar PDF'}
+                          </button>
+                        </li>
+                      )}
+                      {request.documents?.map((item) => (
                         <li key={item.id} className="ds-doc-item">
                           <div className="ds-doc-meta">
                             <strong>{item.originalName}</strong>
@@ -776,10 +823,17 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                           <button
                             type="button"
                             className="ds-btn ds-btn-sm ds-btn-secondary"
-                            disabled={downloadingId !== null}
-                            onClick={() => void downloadDocument(item.id, item.originalName)}
+                            disabled={downloadingTarget !== null}
+                            onClick={() =>
+                              void downloadAttachment(
+                                `/itse/${requestId}/documents/${item.id}/download`,
+                                item.originalName,
+                                item.id,
+                                'No se pudo descargar el documento.',
+                              )
+                            }
                           >
-                            {downloadingId === item.id ? 'Descargando...' : 'Descargar'}
+                            {downloadingTarget === item.id ? 'Descargando...' : 'Descargar'}
                           </button>
                         </li>
                       ))}

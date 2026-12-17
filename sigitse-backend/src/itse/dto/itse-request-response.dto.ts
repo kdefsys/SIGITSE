@@ -105,6 +105,9 @@ export interface ItseRequestResponseDto {
   updatedAt: Date;
   startedAt: Date | null;
   dueAt: Date | null;
+  expedienteNumber: string | null;
+  submittedAt: Date | null;
+  hasCargo: boolean;
   applicantName: string | null;
   applicantCondition: ApplicantCondition | null;
   applicantAddress: string | null;
@@ -166,6 +169,9 @@ export function toItseRequestResponseDto(
     updatedAt: request.updatedAt,
     startedAt: request.startedAt,
     dueAt: request.dueAt,
+    expedienteNumber: request.expedienteNumber,
+    submittedAt: request.submittedAt,
+    hasCargo: Boolean(request.expedienteNumber || request.submittedAt),
     applicantName: request.applicantName,
     applicantCondition: request.applicantCondition,
     applicantAddress: request.applicantAddress,

@@ -129,7 +129,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             type="search"
             className="ds-input ds-search-input"
             aria-label="Buscar expedientes"
-            placeholder="Buscar por #ID, establecimiento, solicitante o RUC..."
+            placeholder="Buscar por expediente, #ID, establecimiento, solicitante o RUC..."
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -242,7 +242,16 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                   return (
                     <tr key={req.id}>
                       <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                        #{req.id}
+                        {req.expedienteNumber ? (
+                          <div>
+                            <div>{req.expedienteNumber}</div>
+                            <span style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
+                              #{req.id}
+                            </span>
+                          </div>
+                        ) : (
+                          `#${req.id}`
+                        )}
                       </td>
                       <td>
                         <strong style={{ display: 'block', fontWeight: 600 }}>{req.title}</strong>
@@ -310,7 +319,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
                   <div>
                     <span className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', fontWeight: 600 }}>
-                      #{req.id}
+                      {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
                     </span>
                     <h4 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600, color: 'var(--ds-text)' }}>
                       {req.title}

@@ -131,6 +131,9 @@ export interface ItseRequest {
   updatedAt: string;
   startedAt: string | null;
   dueAt: string | null;
+  expedienteNumber?: string | null;
+  submittedAt?: string | null;
+  hasCargo?: boolean;
   applicantName: string | null;
   applicantCondition: 'PROPIETARIO' | 'REPRESENTANTE_LEGAL' | 'CONDUCTOR_ADMINISTRADOR' | null;
   applicantAddress: string | null;

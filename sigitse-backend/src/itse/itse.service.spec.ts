@@ -60,6 +60,7 @@ describe('ItseService', () => {
       create: jest.fn<() => Promise<unknown>>(),
       update: jest.fn<() => Promise<unknown>>(),
       updateMany: jest.fn<() => Promise<unknown>>(),
+      findFirst: jest.fn<() => Promise<unknown>>(),
     },
     itseRequestHistory: { create: jest.fn<() => Promise<unknown>>() },
     document: { create: jest.fn<() => Promise<unknown>>() },
@@ -263,12 +264,21 @@ describe('ItseService', () => {
         establishmentFloorCount: 3,
         establishmentOperatingFloors: 'Sótano, 1, 2',
         establishmentRiskDeclaration: validRiskDeclaration,
-        documents: [{ id: 1 }],
+        documents: [
+          {
+            id: 1,
+            originalName: 'anexo4.pdf',
+            size: 12000,
+            createdAt: new Date('2026-12-16T10:00:00.000Z'),
+          },
+        ],
         payments: [
           {
             id: 1,
+            receiptNumber: 'SIM-20261216-ABCD1234',
             procedureCode: ItseProcedureCode.SIG_ITSE_B,
             amount: 104.7,
+            paymentDate: new Date('2026-12-16T09:50:00.000Z'),
           },
         ],
       })
@@ -298,7 +308,7 @@ describe('ItseService', () => {
     transactionMock.itseRequest.updateMany.mockResolvedValue({ count: 1 });
     transactionMock.itseRequestHistory.create.mockResolvedValue({});
 
-    await service.submitDraft(21, 5);
+    await service.submitDraft(21, 5, 'submit-key-1');
 
     expect(transactionMock.itseRequest.updateMany).toHaveBeenCalledWith({
       where: { id: 21, userId: 5, status: 'PENDIENTE_PAGO' },
@@ -306,6 +316,12 @@ describe('ItseService', () => {
         status: 'PENDIENTE',
         startedAt: expect.any(Date),
         dueAt: expect.any(Date),
+        submittedAt: expect.any(Date),
+        expedienteNumber: expect.stringMatching(/^EXP-\d{4}-000021$/),
+        submissionIdempotencyKey: 'submit-key-1',
+        submittedSnapshot: expect.objectContaining({
+          version: 'CARGO_ITSE_V1',
+        }),
       }),
     });
     expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
@@ -1335,5 +1351,156 @@ describe('ItseService', () => {
         toStatus: 'PENDIENTE',
       }),
     });
+  });
+
+  it('returns existing request without duplicating when submitDraft retries with the same Idempotency-Key', async () => {
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({
+        status: 'PENDIENTE',
+        expedienteNumber: 'EXP-2026-000021',
+        submittedAt: new Date('2026-12-17T05:00:00.000Z'),
+        submissionIdempotencyKey: 'idem-submit-21',
+      })
+      .mockResolvedValueOnce({
+        id: 21,
+        expedienteNumber: 'EXP-2026-000021',
+        submittedAt: new Date('2026-12-17T05:00:00.000Z'),
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        riskLevel: RiskLevel.BAJO,
+        riskCriterion: 'Comercio',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: null,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.COMERCIO],
+        title: 'Local',
+        description: 'Inspección',
+        status: 'PENDIENTE',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: new Date(),
+        dueAt: new Date(),
+        inspectorId: null,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
+      });
+
+    const result = await service.submitDraft(21, 5, 'idem-submit-21');
+
+    expect(result.expedienteNumber).toBe('EXP-2026-000021');
+    expect(result.hasCargo).toBe(true);
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects duplicate submitDraft when Idempotency-Key differs or is missing', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValue({
+      status: 'PENDIENTE',
+      expedienteNumber: 'EXP-2026-000021',
+      submittedAt: new Date('2026-12-17T05:00:00.000Z'),
+      submissionIdempotencyKey: 'idem-submit-21',
+    });
+
+    await expect(service.submitDraft(21, 5, 'other-key')).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    await expect(service.submitDraft(21, 5)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('generates cargo PDF for submitted requests and rejects non-submitted or unauthorized access', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce(null);
+    await expect(
+      service.getCargoForDownload(21, 99, Role.ADMINISTRADO),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({ id: 21 });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE_PAGO',
+      expedienteNumber: null,
+      submittedAt: null,
+      startedAt: null,
+      dueAt: null,
+      payments: [],
+      documents: [],
+      history: [],
+      user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+      inspector: null,
+      riskClassifiedBy: null,
+    });
+    await expect(
+      service.getCargoForDownload(21, 5, Role.ADMINISTRADO),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({ id: 21 });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+      expedienteNumber: 'EXP-2026-000021',
+      submittedAt: new Date('2026-12-17T05:00:00.000Z'),
+      startedAt: new Date('2026-12-17T05:00:00.000Z'),
+      dueAt: new Date('2026-12-30T00:00:00.000Z'),
+      procedureCode: ItseProcedureCode.SIG_ITSE_B,
+      riskLevel: RiskLevel.BAJO,
+      riskCriterion: 'Comercio 7.1',
+      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+      establishmentFunctions: [EstablishmentFunction.COMERCIO],
+      title: 'Bodega',
+      description: 'Inspección ITSE posterior',
+      applicantName: 'Maria Example',
+      applicantCondition: ApplicantCondition.PROPIETARIO,
+      applicantDocumentType: 'DNI',
+      applicantDocumentNumber: '12345678',
+      applicantAddress: 'Av. Prueba 123',
+      applicantEmail: 'maria@example.com',
+      applicantPhone: '+51999111222',
+      establishmentBusinessName: 'Bodega SAC',
+      establishmentRuc: '20123456789',
+      establishmentAddress: 'Av. Prueba 123',
+      establishmentReference: null,
+      establishmentLocality: 'Lima',
+      establishmentDistrict: 'San Miguel',
+      establishmentActivity: 'Bodega',
+      establishmentOpeningHours: '08:00 - 20:00',
+      establishmentArea: 45,
+      establishmentFloorCount: 1,
+      establishmentOperatingFloors: '1',
+      submittedSnapshot: null,
+      payments: [
+        {
+          id: 1,
+          receiptNumber: 'SIM-20261217-12345678',
+          amount: 104.7,
+          procedureCode: ItseProcedureCode.SIG_ITSE_B,
+          status: PaymentStatus.REGISTRADO,
+          paymentDate: new Date('2026-12-17T04:55:00.000Z'),
+          annulledAt: null,
+          annulmentReason: null,
+          createdAt: new Date('2026-12-17T04:55:00.000Z'),
+        },
+      ],
+      documents: [
+        {
+          id: 1,
+          documentType: 'DECLARACION_JURADA',
+          originalName: 'anexo4.pdf',
+          mimeType: 'application/pdf',
+          size: 50000,
+          createdAt: new Date('2026-12-17T04:56:00.000Z'),
+        },
+      ],
+      history: [],
+      user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+      inspector: null,
+      riskClassifiedBy: null,
+    });
+
+    const cargo = await service.getCargoForDownload(21, 5, Role.ADMINISTRADO);
+    expect(cargo.filename).toBe('cargo-EXP-2026-000021.pdf');
+    expect(cargo.buffer.subarray(0, 5).toString('ascii')).toBe('%PDF-');
   });
 });
