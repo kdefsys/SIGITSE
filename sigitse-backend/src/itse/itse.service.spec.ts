@@ -27,6 +27,7 @@ import {
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { RISK_CRITERIA_BY_FUNCTION } from './risk-declaration';
+import { INSPECTION_CATEGORY_CODES } from './inspection-checklist';
 
 const validApplicantProfile = {
   name: 'Maria Example',
@@ -609,7 +610,11 @@ describe('ItseService', () => {
     expect(updated).toEqual({ id: 12, status: 'APROBADO' });
     expect(transactionMock.itseRequest.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { status: ReviewAction.APROBAR },
+        data: {
+          status: ReviewAction.APROBAR,
+          reviewObservation: null,
+          reviewCategories: [],
+        },
       }),
     );
   });
@@ -1099,6 +1104,7 @@ describe('ItseService', () => {
         inspectionResult: null,
         inspectionObservation: null,
         inspectionRespondedAt: null,
+        inspectionChecklist: Prisma.DbNull,
       },
     });
   });
@@ -1130,5 +1136,198 @@ describe('ItseService', () => {
       { id: 3, name: 'Carlos', activeAssignments: 1 },
       { id: 2, name: 'Ana', activeAssignments: 3 },
     ]);
+  });
+
+  it('validates and persists structured Anexo 6a checklist in recordInspectionResult', async () => {
+    const invalidChecklist = INSPECTION_CATEGORY_CODES.map((code) => ({
+      code,
+      status:
+        code === 'INSTALACIONES_ELECTRICAS'
+          ? ('NO_CUMPLE' as const)
+          : ('CUMPLE' as const),
+      detail:
+        code === 'INSTALACIONES_ELECTRICAS'
+          ? 'Falta interruptor diferencial.'
+          : '',
+    }));
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 12,
+      status: 'EN_REVISION',
+    });
+
+    await expect(
+      service.recordInspectionResult(
+        12,
+        {
+          result: InspectionResult.CONFORME,
+          observation: 'Todo ok',
+          checklist: invalidChecklist,
+        },
+        8,
+        Role.INSPECTOR,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 12,
+      status: 'EN_REVISION',
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({ id: 12 });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.recordInspectionResult(
+      12,
+      {
+        result: InspectionResult.CON_OBSERVACIONES,
+        observation: 'Corregir tablero eléctrico',
+        checklist: invalidChecklist,
+      },
+      8,
+      Role.INSPECTOR,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 12 },
+      data: expect.objectContaining({
+        inspectionChecklist: expect.arrayContaining([
+          expect.objectContaining({
+            code: 'INSTALACIONES_ELECTRICAS',
+            status: 'NO_CUMPLE',
+            detail: 'Falta interruptor diferencial.',
+          }),
+        ]),
+      }),
+    });
+  });
+
+  it('persists reviewObservation and reviewCategories when observing or rejecting', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      status: 'EN_REVISION',
+      inspectorId: 8,
+      inspectionRespondedAt: new Date(),
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 12,
+      status: 'OBSERVADO',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.reviewRequest(
+      12,
+      {
+        action: ReviewAction.OBSERVAR,
+        observation: 'Instalar señalización y extintor vigente.',
+        observationCategories: [
+          'EVACUACION_SENALIZACION',
+          'PROTECCION_INCENDIOS',
+        ],
+      },
+      9,
+      Role.FUNCIONARIO,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: expect.anything(),
+      data: {
+        status: ReviewAction.OBSERVAR,
+        reviewObservation: 'Instalar señalización y extintor vigente.',
+        reviewCategories: ['EVACUACION_SENALIZACION', 'PROTECCION_INCENDIOS'],
+      },
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        description: expect.stringContaining('Medios de evacuación'),
+      }),
+    });
+  });
+
+  it('allows owning administrado to submit subsanation in OBSERVADO and enforces role/status/note', async () => {
+    await expect(
+      service.submitSubsanation(21, { note: 'Subsanado' }, 9, Role.FUNCIONARIO),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    await expect(
+      service.submitSubsanation(
+        21,
+        { note: 'Subsanado' },
+        5,
+        Role.ADMINISTRADO,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 21,
+      status: 'OBSERVADO',
+    });
+    await expect(
+      service.submitSubsanation(21, { note: '   ' }, 5, Role.ADMINISTRADO),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({ id: 21, status: 'OBSERVADO' })
+      .mockResolvedValueOnce({
+        id: 21,
+        procedureCode: ItseProcedureCode.SIG_ITSE_B,
+        riskLevel: RiskLevel.BAJO,
+        riskCriterion: 'Salud 1.1',
+        riskClassifiedAt: new Date(),
+        riskClassifiedBy: null,
+        applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
+        establishmentFunctions: [EstablishmentFunction.SALUD],
+        title: 'Local',
+        description: '',
+        status: 'PENDIENTE',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: new Date(),
+        dueAt: new Date(),
+        inspectorId: 8,
+        user: { id: 5, name: 'Owner', email: 'owner@example.com' },
+        inspector: null,
+        payments: [],
+        documents: [],
+        history: [],
+        subsanationNote: 'Se instalaron luces de emergencia.',
+        subsanationSubmittedAt: new Date(),
+      });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 21,
+      status: 'PENDIENTE',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.submitSubsanation(
+      21,
+      { note: '  Se instalaron luces de emergencia.  ' },
+      5,
+      Role.ADMINISTRADO,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: {
+        status: 'PENDIENTE',
+        subsanationNote: 'Se instalaron luces de emergencia.',
+        subsanationSubmittedAt: expect.any(Date),
+        inspectionResult: null,
+        inspectionObservation: null,
+        inspectionRespondedAt: null,
+        inspectionChecklist: Prisma.DbNull,
+      },
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        requestId: 21,
+        actorId: 5,
+        action: 'SUBSANACION_ENVIADA',
+        fromStatus: 'OBSERVADO',
+        toStatus: 'PENDIENTE',
+      }),
+    });
   });
 });
