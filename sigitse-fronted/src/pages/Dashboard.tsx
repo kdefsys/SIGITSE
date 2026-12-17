@@ -10,6 +10,9 @@ import { formatShortDate, isRequestOverdue } from '../utils/request-workflow';
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
 import { CompleteSubmissionModal } from '../components/CompleteSubmissionModal';
+import { DocumentRequirementModal } from '../components/DocumentRequirementModal';
+import { ResolveDocumentRequirementModal } from '../components/ResolveDocumentRequirementModal';
+import { RespondDocumentRequirementModal } from '../components/RespondDocumentRequirementModal';
 import { ReviewModal } from '../components/ReviewModal';
 import { SubsanationModal } from '../components/SubsanationModal';
 import { InspectionResultModal } from '../components/InspectionResultModal';
@@ -63,6 +66,9 @@ export const Dashboard: React.FC = () => {
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
   const [selectedClassifyRequest, setSelectedClassifyRequest] = useState<ItseRequest | null>(null);
   const [selectedCompleteRequest, setSelectedCompleteRequest] = useState<ItseRequest | null>(null);
+  const [selectedDocRequirementRequest, setSelectedDocRequirementRequest] = useState<ItseRequest | null>(null);
+  const [selectedRespondDocRequest, setSelectedRespondDocRequest] = useState<ItseRequest | null>(null);
+  const [selectedResolveDocRequest, setSelectedResolveDocRequest] = useState<ItseRequest | null>(null);
   const [selectedReviewRequest, setSelectedReviewRequest] = useState<ItseRequest | null>(null);
   const [selectedSubsanateRequest, setSelectedSubsanateRequest] = useState<ItseRequest | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
@@ -715,6 +721,7 @@ export const Dashboard: React.FC = () => {
               onNewDraft={openNewDraft}
               onViewDetail={(id) => setSelectedDetailId(id)}
               onCompleteSubmission={(req) => setSelectedCompleteRequest(req)}
+              onRespondDocumentRequirement={(req) => setSelectedRespondDocRequest(req)}
               onSubsanate={(req) => setSelectedSubsanateRequest(req)}
             />
           ) : user?.role === Role.FUNCIONARIO ? (
@@ -725,6 +732,8 @@ export const Dashboard: React.FC = () => {
               onRetry={() => void fetchRequests()}
               onViewDetail={(id) => setSelectedDetailId(id)}
               onClassifyRisk={(req) => setSelectedClassifyRequest(req)}
+              onIssueDocumentRequirement={(req) => setSelectedDocRequirementRequest(req)}
+              onResolveDocumentRequirement={(req) => setSelectedResolveDocRequest(req)}
               onAssignInspector={(id) => setSelectedAssignId(id)}
               onReview={(req) => setSelectedReviewRequest(req)}
             />
@@ -900,6 +909,27 @@ export const Dashboard: React.FC = () => {
         isOpen={!!selectedCompleteRequest}
         onClose={() => setSelectedCompleteRequest(null)}
         onSuccess={() => fetchRequests()}
+      />
+      <DocumentRequirementModal
+        key={selectedDocRequirementRequest?.id ?? 'doc-req-closed'}
+        request={selectedDocRequirementRequest}
+        isOpen={!!selectedDocRequirementRequest}
+        onClose={() => setSelectedDocRequirementRequest(null)}
+        onSuccess={() => fetchRequests('Requerimiento único de observaciones documentales emitido.')}
+      />
+      <RespondDocumentRequirementModal
+        key={selectedRespondDocRequest?.id ?? 'respond-doc-closed'}
+        request={selectedRespondDocRequest}
+        isOpen={!!selectedRespondDocRequest}
+        onClose={() => setSelectedRespondDocRequest(null)}
+        onSuccess={() => fetchRequests('Subsanación documental enviada para verificación municipal.')}
+      />
+      <ResolveDocumentRequirementModal
+        key={selectedResolveDocRequest?.id ?? 'resolve-doc-closed'}
+        request={selectedResolveDocRequest}
+        isOpen={!!selectedResolveDocRequest}
+        onClose={() => setSelectedResolveDocRequest(null)}
+        onSuccess={() => fetchRequests('Resolución documental registrada correctamente.')}
       />
       <ReviewModal
         key={selectedReviewRequest?.id ?? 'review-closed'}

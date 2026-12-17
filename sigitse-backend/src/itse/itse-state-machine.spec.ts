@@ -42,6 +42,36 @@ describe('itse-state-machine', () => {
       canTransitionStatus(RequestStatus.PENDIENTE, RequestStatus.EN_REVISION),
     ).toBe(true);
     expect(
+      canTransitionStatus(
+        RequestStatus.PENDIENTE,
+        RequestStatus.SUBSANACION_DOCUMENTAL,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.SUBSANACION_DOCUMENTAL,
+        RequestStatus.DOCUMENTOS_SUBSANADOS,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.SUBSANACION_DOCUMENTAL,
+        RequestStatus.RECHAZADO,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.DOCUMENTOS_SUBSANADOS,
+        RequestStatus.PENDIENTE,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.DOCUMENTOS_SUBSANADOS,
+        RequestStatus.RECHAZADO,
+      ),
+    ).toBe(true);
+    expect(
       canTransitionStatus(RequestStatus.EN_REVISION, RequestStatus.APROBADO),
     ).toBe(true);
     expect(
@@ -67,6 +97,12 @@ describe('itse-state-machine', () => {
     ).toBe(false);
     expect(
       canTransitionStatus(RequestStatus.RECHAZADO, RequestStatus.PENDIENTE),
+    ).toBe(false);
+    expect(
+      canTransitionStatus(
+        RequestStatus.SUBSANACION_DOCUMENTAL,
+        RequestStatus.EN_REVISION,
+      ),
     ).toBe(false);
 
     expect(() =>

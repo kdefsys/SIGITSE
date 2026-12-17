@@ -3,6 +3,7 @@ import { RequestStatus, type ItseRequest } from '../types';
 import {
   formatShortDate,
   getWorkflowProgress,
+  isDocumentRequirementOverdue,
   isRequestOverdue,
   PROCEDURE_SHORT_CODE,
 } from '../utils/request-workflow';
@@ -18,6 +19,7 @@ interface CitizenRequestsViewProps {
   onNewDraft: () => void;
   onViewDetail: (requestId: number) => void;
   onCompleteSubmission: (request: ItseRequest) => void;
+  onRespondDocumentRequirement: (request: ItseRequest) => void;
   onSubsanate: (request: ItseRequest) => void;
 }
 
@@ -29,6 +31,7 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
   onNewDraft,
   onViewDetail,
   onCompleteSubmission,
+  onRespondDocumentRequirement,
   onSubsanate,
 }) => {
   if (loading) {
@@ -117,6 +120,15 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                       'Inicia tras el pago y presentación'
                     )}
                   </span>
+                  {request.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
+                    request.documentRequirement && (
+                      <span className="tnum" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        Subsanación doc.: {formatShortDate(request.documentRequirement.dueAt)}
+                        {isDocumentRequirementOverdue(request) && (
+                          <span className="ds-lozenge ds-lozenge-danger">Plazo vencido</span>
+                        )}
+                      </span>
+                    )}
                 </div>
               </div>
 
@@ -146,6 +158,15 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                     onClick={() => onCompleteSubmission(request)}
                   >
                     Pagar y presentar <ArrowRightIcon size={14} />
+                  </button>
+                )}
+                {request.status === RequestStatus.SUBSANACION_DOCUMENTAL && (
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn-sm ds-btn-primary"
+                    onClick={() => onRespondDocumentRequirement(request)}
+                  >
+                    Responder observaciones <ArrowRightIcon size={14} />
                   </button>
                 )}
                 {request.status === RequestStatus.OBSERVADO && (

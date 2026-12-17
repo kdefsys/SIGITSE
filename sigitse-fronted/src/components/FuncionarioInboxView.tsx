@@ -4,6 +4,7 @@ import {
   computeOperatorFilterCounts,
   filterOperatorRequests,
   formatShortDate,
+  isDocumentRequirementOverdue,
   isRequestOverdue,
   PROCEDURE_SHORT_CODE,
   type OperatorFilterKey,
@@ -18,6 +19,8 @@ interface FuncionarioInboxViewProps {
   onRetry: () => void;
   onViewDetail: (requestId: number) => void;
   onClassifyRisk: (request: ItseRequest) => void;
+  onIssueDocumentRequirement: (request: ItseRequest) => void;
+  onResolveDocumentRequirement: (request: ItseRequest) => void;
   onAssignInspector: (requestId: number) => void;
   onReview: (request: ItseRequest) => void;
 }
@@ -26,6 +29,7 @@ const FILTER_OPTIONS: ReadonlyArray<{ key: OperatorFilterKey; label: string }> =
   { key: 'ALL', label: 'Todos' },
   { key: 'POR_CLASIFICAR', label: 'Por clasificar' },
   { key: 'POR_ASIGNAR', label: 'Por asignar' },
+  { key: 'DOC_REVIEW', label: 'Revisión documental' },
   { key: 'LISTOS_DICTAMEN', label: 'Con informe listo' },
   { key: 'OBSERVADOS', label: 'Observados' },
   { key: 'VENCIDOS', label: 'Vencidos' },
@@ -38,6 +42,8 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
   onRetry,
   onViewDetail,
   onClassifyRisk,
+  onIssueDocumentRequirement,
+  onResolveDocumentRequirement,
   onAssignInspector,
   onReview,
 }) => {
@@ -52,6 +58,10 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
 
   const renderActions = (req: ItseRequest) => {
     const canClassify = req.status === RequestStatus.POR_CLASIFICAR;
+    const canObserveDocs = req.status === RequestStatus.PENDIENTE && !req.documentRequirement;
+    const canResolveDocs = req.status === RequestStatus.DOCUMENTOS_SUBSANADOS;
+    const docOverdue =
+      req.status === RequestStatus.SUBSANACION_DOCUMENTAL && isDocumentRequirementOverdue(req);
     const canAssign = req.status === RequestStatus.PENDIENTE || req.status === RequestStatus.OBSERVADO;
     const canReview =
       req.status === RequestStatus.PENDIENTE ||
@@ -70,6 +80,24 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Clasificar riesgo
           </button>
         )}
+        {canResolveDocs && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-primary"
+            onClick={() => onResolveDocumentRequirement(req)}
+          >
+            Resolver subsanación
+          </button>
+        )}
+        {docOverdue && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-danger"
+            onClick={() => onResolveDocumentRequirement(req)}
+          >
+            Cerrar por vencimiento
+          </button>
+        )}
         {req.status === RequestStatus.PENDIENTE && (
           <button
             type="button"
@@ -77,6 +105,15 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             onClick={() => onAssignInspector(req.id)}
           >
             Asignar inspector
+          </button>
+        )}
+        {canObserveDocs && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-secondary"
+            onClick={() => onIssueDocumentRequirement(req)}
+          >
+            Observar documentos
           </button>
         )}
         {reportReady && (
@@ -273,6 +310,36 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                       </td>
                       <td>
                         <StatusBadge status={req.status} />
+                        {req.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
+                          req.documentRequirement && (
+                            <div
+                              style={{
+                                fontSize: 'var(--ds-text-label)',
+                                color: isDocumentRequirementOverdue(req)
+                                  ? 'var(--ds-text-danger)'
+                                  : 'var(--ds-text-subtlest)',
+                                marginTop: '4px',
+                                fontWeight: isDocumentRequirementOverdue(req) ? 600 : 400,
+                              }}
+                            >
+                              {isDocumentRequirementOverdue(req)
+                                ? 'Plazo doc. vencido'
+                                : `Vence ${formatShortDate(req.documentRequirement.dueAt)}`}
+                            </div>
+                          )}
+                        {req.status === RequestStatus.DOCUMENTOS_SUBSANADOS &&
+                          req.documentRequirement?.isLate && (
+                            <div
+                              style={{
+                                fontSize: 'var(--ds-text-label)',
+                                color: 'var(--ds-text-warning)',
+                                marginTop: '4px',
+                                fontWeight: 600,
+                              }}
+                            >
+                              Respuesta tardía
+                            </div>
+                          )}
                       </td>
                       <td>
                         {req.inspector ? (

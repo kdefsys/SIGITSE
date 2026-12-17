@@ -12,6 +12,8 @@ enum RequestStatus {
   POR_CLASIFICAR
   PENDIENTE_PAGO
   PENDIENTE
+  SUBSANACION_DOCUMENTAL
+  DOCUMENTOS_SUBSANADOS
   EN_REVISION
   OBSERVADO
   APROBADO
@@ -32,7 +34,22 @@ enum InspectionResult {
 
 enum DocumentType {
   DECLARACION_JURADA
+  SUBSANACION_DOCUMENTAL
   OTRO
+}
+
+enum DocumentRequirementStatus {
+  ABIERTO
+  RESPONDIDO
+  ACEPTADO
+  RECHAZADO
+  VENCIDO_CERRADO
+}
+
+enum DocumentObservationStatus {
+  PENDIENTE
+  ACEPTADA
+  MANTENIDA
 }
 
 enum ItseProcedureCode {
@@ -93,6 +110,11 @@ model User {
   inspectorRequests ItseRequest[]        @relation("InspectorRequests")
   classifiedRequests ItseRequest[]       @relation("RiskClassifier")
   requestHistory    ItseRequestHistory[] @relation("HistoryActor")
+  createdDocRequirements   DocumentRequirement[] @relation("DocumentRequirementCreator")
+  respondedDocRequirements DocumentRequirement[] @relation("DocumentRequirementResponder")
+  resolvedDocRequirements  DocumentRequirement[] @relation("DocumentRequirementResolver")
+  authoredDocObservations  DocumentObservation[] @relation("DocumentObservationAuthor")
+  resolvedDocObservations  DocumentObservation[] @relation("DocumentObservationResolver")
 
   @@unique([documentType, documentNumber])
 }
@@ -148,6 +170,7 @@ model ItseRequest {
   reviewCategories             String[]                @default([])
   subsanationNote              String?
   subsanationSubmittedAt       DateTime?
+  documentRequirement          DocumentRequirement?
   documents                    Document[]
   payments                     Payment[]
   history                      ItseRequestHistory[]
@@ -156,16 +179,64 @@ model ItseRequest {
 }
 
 model Document {
-  id            Int          @id @default(autoincrement())
-  filename      String
-  originalName  String
-  mimeType      String
-  size          Int
-  path          String
-  documentType  DocumentType @default(OTRO)
-  itseRequestId Int
-  itseRequest   ItseRequest  @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
-  createdAt     DateTime     @default(now())
+  id                    Int                  @id @default(autoincrement())
+  filename              String
+  originalName          String
+  mimeType              String
+  size                  Int
+  path                  String
+  documentType          DocumentType         @default(OTRO)
+  version               Int                  @default(1)
+  itseRequestId         Int
+  itseRequest           ItseRequest          @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  documentRequirementId Int?
+  documentRequirement   DocumentRequirement? @relation(fields: [documentRequirementId], references: [id], onDelete: SetNull)
+  createdAt             DateTime             @default(now())
+}
+
+model DocumentRequirement {
+  id                Int                       @id @default(autoincrement())
+  itseRequestId     Int                       @unique
+  itseRequest       ItseRequest               @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  status            DocumentRequirementStatus @default(ABIERTO)
+  summary           String?
+  publishedAt       DateTime                  @default(now())
+  dueAt             DateTime                  @db.Date
+  createdById       Int?
+  createdBy         User?                     @relation("DocumentRequirementCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  responseText      String?
+  respondedAt       DateTime?
+  respondedById     Int?
+  respondedBy       User?                     @relation("DocumentRequirementResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+  isLate            Boolean                   @default(false)
+  resolutionSummary String?
+  resolvedAt        DateTime?
+  resolvedById      Int?
+  resolvedBy        User?                     @relation("DocumentRequirementResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  observations      DocumentObservation[]
+  documents         Document[]
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+}
+
+model DocumentObservation {
+  id                    Int                       @id @default(autoincrement())
+  documentRequirementId Int
+  documentRequirement   DocumentRequirement       @relation(fields: [documentRequirementId], references: [id], onDelete: Cascade)
+  targetField           String
+  defect                String
+  requestedCorrection   String
+  authorId              Int?
+  author                User?                     @relation("DocumentObservationAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  resolutionStatus      DocumentObservationStatus @default(PENDIENTE)
+  resolutionNote        String?
+  resolvedAt            DateTime?
+  resolvedById          Int?
+  resolvedBy            User?                     @relation("DocumentObservationResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  @@index([documentRequirementId, id])
 }
 
 model Payment {
