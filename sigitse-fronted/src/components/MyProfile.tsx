@@ -1,13 +1,20 @@
 import React, { useState } from 'react';
-import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js/max';
+import {
+  getCountries,
+  getCountryCallingCode,
+  isSupportedCountry,
+  parsePhoneNumberFromString,
+  type CountryCode,
+} from 'libphonenumber-js/max';
 import api from '../api/axios';
 import type { ApplicantProfile } from '../types';
 import { errorMessage } from '../api/error-message';
+import { AlertCircleIcon } from './ui/Icons';
 
 const names = new Intl.DisplayNames(['es'], { type: 'region' });
 const countries = getCountries()
   .map((code) => ({ code, label: `${names.of(code) ?? code} (+${getCountryCallingCode(code)})` }))
-  .sort((a, b) => a.code === 'PE' ? -1 : b.code === 'PE' ? 1 : a.label.localeCompare(b.label, 'es'));
+  .sort((a, b) => (a.code === 'PE' ? -1 : b.code === 'PE' ? 1 : a.label.localeCompare(b.label, 'es')));
 
 interface Props {
   profile: ApplicantProfile | null;
@@ -25,22 +32,32 @@ export const MyProfile: React.FC<Props> = ({ profile, onSaved }) => {
   const [phoneCountry, setPhoneCountry] = useState(country);
   const [phone, setPhone] = useState(parsed?.nationalNumber ?? storedPhone.replace(/^\+\d{1,3}/, ''));
   const [error, setError] = useState('');
+  const [phoneInvalid, setPhoneInvalid] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault();
     setError('');
+    setPhoneInvalid(false);
+
     const parsedPhone = isSupportedCountry(phoneCountry)
       ? parsePhoneNumberFromString(phone.replace(/[\s()-]/g, ''), { defaultCountry: phoneCountry, extract: false })
       : undefined;
     if (!parsedPhone?.isValid() || parsedPhone.country !== phoneCountry || parsedPhone.ext) {
+      setPhoneInvalid(true);
       setError('Ingresa un teléfono válido para el país seleccionado.');
       return;
     }
+
     setSaving(true);
     try {
       const response = await api.patch<ApplicantProfile>('/users/me', {
-        name, documentType, documentNumber, address, phoneCountry, phone: parsedPhone.number,
+        name,
+        documentType,
+        documentNumber,
+        address,
+        phoneCountry,
+        phone: parsedPhone.number,
       });
       onSaved(response.data);
     } catch (requestError) {
@@ -50,26 +67,141 @@ export const MyProfile: React.FC<Props> = ({ profile, onSaved }) => {
     }
   };
 
-  return <section className="card" style={{ maxWidth: '680px' }}>
-    <h2>Mi cuenta</h2>
-    <p style={{ color: '#64748b' }}>Mantén actualizados tus datos personales. Si eres administrado, se usarán en tus nuevas solicitudes.</p>
-    {error && <p role="alert" style={{ color: '#b91c1c' }}>{error}</p>}
-    <form onSubmit={save}>
-      <label style={labelStyle}>Nombre completo<input value={name} onChange={(event) => setName(event.target.value)} required style={inputStyle} /></label>
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <label style={{ ...labelStyle, flex: 1 }}>Tipo de documento<select value={documentType} onChange={(event) => setDocumentType(event.target.value as 'DNI' | 'CE')} style={inputStyle}><option value="DNI">DNI</option><option value="CE">Carné de extranjería</option></select></label>
-        <label style={{ ...labelStyle, flex: 1 }}>Número de documento<input value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} required style={inputStyle} /></label>
+  return (
+    <section className="ds-panel" style={{ maxWidth: '680px' }} aria-labelledby="profile-panel-title">
+      <div className="ds-panel-header">
+        <h2 id="profile-panel-title" className="ds-panel-title">
+          Datos de contacto e identificación
+        </h2>
+        <p className="ds-panel-subtitle">
+          Mantén actualizados tus datos personales. Si eres administrado, se prellenarán en tus nuevas solicitudes.
+        </p>
       </div>
-      <label style={labelStyle}>Domicilio<input value={address} onChange={(event) => setAddress(event.target.value)} required style={inputStyle} /></label>
-      <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-        <label style={{ ...labelStyle, flex: 1 }}>País del teléfono<select value={phoneCountry} onChange={(event) => setPhoneCountry(event.target.value)} style={inputStyle}>{countries.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}</select></label>
-        <label style={{ ...labelStyle, flex: 1 }}>Teléfono<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} required style={inputStyle} /></label>
-      </div>
-      <label style={labelStyle}>Correo electrónico<input value={profile?.email ?? ''} readOnly style={{ ...inputStyle, background: '#f1f5f9' }} /></label>
-      <button className="btn-primary" type="submit" disabled={saving}>{saving ? 'Guardando...' : 'Guardar perfil'}</button>
-    </form>
-  </section>;
-};
 
-const labelStyle: React.CSSProperties = { display: 'block', marginBottom: '1rem', color: '#475569', fontSize: '0.9rem' };
-const inputStyle: React.CSSProperties = { display: 'block', width: '100%', marginTop: '0.35rem', padding: '0.6rem', border: '1px solid #cbd5e1', borderRadius: '6px' };
+      <div className="ds-panel-body">
+        {error && (
+          <div className="ds-banner ds-banner-danger" role="alert">
+            <AlertCircleIcon size={16} className="ds-banner-icon" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={save}>
+          <div className="ds-field">
+            <label htmlFor="profile-name" className="ds-label">
+              Nombre completo <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="profile-name"
+              className="ds-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+            />
+          </div>
+
+          <div className="ds-field-grid">
+            <div className="ds-field">
+              <label htmlFor="profile-document-type" className="ds-label">
+                Tipo de documento <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <select
+                id="profile-document-type"
+                className="ds-select"
+                value={documentType}
+                onChange={(event) => setDocumentType(event.target.value as 'DNI' | 'CE')}
+              >
+                <option value="DNI">DNI</option>
+                <option value="CE">Carné de extranjería</option>
+              </select>
+            </div>
+
+            <div className="ds-field">
+              <label htmlFor="profile-document-number" className="ds-label">
+                Número de documento <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="profile-document-number"
+                className="ds-input"
+                value={documentNumber}
+                onChange={(event) => setDocumentNumber(event.target.value)}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="ds-field">
+            <label htmlFor="profile-address" className="ds-label">
+              Domicilio <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <input
+              id="profile-address"
+              className="ds-input"
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              required
+            />
+          </div>
+
+          <div className="ds-field-grid">
+            <div className="ds-field">
+              <label htmlFor="profile-phone-country" className="ds-label">
+                País del teléfono <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <select
+                id="profile-phone-country"
+                className="ds-select"
+                value={phoneCountry}
+                onChange={(event) => {
+                  setPhoneCountry(event.target.value);
+                  setPhoneInvalid(false);
+                }}
+              >
+                {countries.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="ds-field">
+              <label htmlFor="profile-phone" className="ds-label">
+                Teléfono <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <input
+                id="profile-phone"
+                className="ds-input"
+                type="tel"
+                value={phone}
+                onChange={(event) => {
+                  setPhone(event.target.value);
+                  setPhoneInvalid(false);
+                }}
+                aria-invalid={phoneInvalid}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="ds-field">
+            <label htmlFor="profile-email" className="ds-label">
+              Correo electrónico
+            </label>
+            <input id="profile-email" className="ds-input" value={profile?.email ?? ''} readOnly />
+            <span className="ds-helper">El correo de inicio de sesión es administrado por el sistema.</span>
+          </div>
+
+          <button
+            className="ds-btn ds-btn-md ds-btn-primary"
+            type="submit"
+            disabled={saving}
+            aria-busy={saving}
+          >
+            {saving ? 'Guardando...' : 'Guardar perfil'}
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+};
