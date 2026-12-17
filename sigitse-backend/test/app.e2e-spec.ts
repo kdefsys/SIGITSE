@@ -1,16 +1,31 @@
+import { jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { Role } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
+import { PrismaService } from './../src/prisma/prisma.service';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
+  const findUserById = jest.fn<
+    (args: { where: { id: number } }) => Promise<{
+      id: number;
+      email: string;
+      role: Role;
+    } | null>
+  >();
 
   beforeEach(async () => {
+    findUserById.mockReset();
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(PrismaService)
+      .useValue({ user: { findUnique: findUserById } })
+      .compile();
 
     app = moduleFixture.createNestApplication();
     await app.init();
@@ -71,6 +86,36 @@ describe('AppController (e2e)', () => {
 
   it('/admin/users (GET) requires authentication', () => {
     return request(app.getHttpServer()).get('/admin/users').expect(401);
+  });
+
+  it('rejects an administrado trying to classify risk over HTTP', async () => {
+    findUserById.mockResolvedValue({
+      id: 7,
+      email: 'administered@example.com',
+      role: Role.ADMINISTRADO,
+    });
+    const token = await app.get(JwtService).signAsync({ sub: 7 });
+
+    await request(app.getHttpServer())
+      .patch('/itse/1/classify-risk')
+      .set('Authorization', `Bearer ${token}`)
+      .send({})
+      .expect(403);
+  });
+
+  it('rejects an inspector trying to issue a document review over HTTP', async () => {
+    findUserById.mockResolvedValue({
+      id: 7,
+      email: 'inspector@example.com',
+      role: Role.INSPECTOR,
+    });
+    const token = await app.get(JwtService).signAsync({ sub: 7 });
+
+    await request(app.getHttpServer())
+      .patch('/itse/1/review')
+      .set('Authorization', `Bearer ${token}`)
+      .send({})
+      .expect(403);
   });
 
   afterEach(async () => {
