@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import axios from 'axios';
 import { getCountries, getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import api from '../api/axios';
-import type { ApplicantProfile, ItseDocument, ItseRequest } from '../types';
-import { ACADEMIC_WATERMARK } from '../academic-notice';
+import type { ApplicantProfile, ItseRequest } from '../types';
 import {
   applicationCaseOptions,
   establishmentFunctionOptions,
@@ -115,13 +114,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
   } satisfies EstablishmentRiskDeclaration));
   const [riskDeclarationError, setRiskDeclarationError] = useState('');
   const [functionsError, setFunctionsError] = useState('');
-  const [swornFile, setSwornFile] = useState<File | null>(null);
-  const [swornError, setSwornError] = useState('');
-  const [downloadingFormat, setDownloadingFormat] = useState(false);
-  const [downloadingDocId, setDownloadingDocId] = useState<number | null>(null);
-  const [uploadedSwornDeclarations, setUploadedSwornDeclarations] = useState<ItseDocument[]>(
-    () => draft?.documents?.filter((doc) => doc.documentType === 'DECLARACION_JURADA') ?? [],
-  );
   const [savedDraftId, setSavedDraftId] = useState(draft?.id);
   const [action, setAction] = useState<'draft' | 'present' | null>(null);
   const [error, setError] = useState('');
@@ -138,45 +130,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       ...(name === 'applicantDocumentType' ? { applicantDocumentNumber: undefined } : {}),
       ...(name === 'applicantPhoneCountry' ? { applicantPhone: undefined } : {}),
     }));
-  };
-
-  const downloadAnnex4 = async () => {
-    setDownloadingFormat(true);
-    setSwornError('');
-    try {
-      const { data } = await api.get<Blob>('/itse/formats/anexo-4/download', { responseType: 'blob' });
-      const url = URL.createObjectURL(data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = 'anexo-4-declaracion-jurada.pdf';
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setSwornError('No se pudo descargar el formato oficial del Anexo 4.');
-    } finally {
-      setDownloadingFormat(false);
-    }
-  };
-
-  const downloadExistingDocument = async (documentId: number, filename: string) => {
-    if (!savedDraftId) return;
-    setDownloadingDocId(documentId);
-    setSwornError('');
-    try {
-      const { data } = await api.get<Blob>(`/itse/${savedDraftId}/documents/${documentId}/download`, {
-        responseType: 'blob',
-      });
-      const url = URL.createObjectURL(data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = filename;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch {
-      setSwornError('No se pudo descargar la declaración jurada adjunta.');
-    } finally {
-      setDownloadingDocId(null);
-    }
   };
 
   const buildDraftPayload = () => {
@@ -297,18 +250,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       document.getElementById('request-risk-declaration')?.focus();
       return;
     }
-    if (swornFile) {
-      if (!swornFile.name.toLowerCase().endsWith('.pdf') || (swornFile.type && swornFile.type !== 'application/pdf')) {
-        setSwornError('La declaración jurada debe ser un archivo PDF.');
-        document.getElementById('request-sworn-declaration')?.focus();
-        return;
-      }
-      if (swornFile.size > 10 * 1024 * 1024) {
-        setSwornError('La declaración jurada en PDF no debe superar los 10 MB.');
-        document.getElementById('request-sworn-declaration')?.focus();
-        return;
-      }
-    }
     setAction(present ? 'present' : 'draft');
     let id = savedDraftId;
     let saved = false;
@@ -333,32 +274,17 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       }
       saved = true;
 
-      if (swornFile) {
-        const formData = new FormData();
-        formData.append('file', swornFile);
-        const uploadResponse = await api.post<ItseDocument>(`/itse/${id}/sworn-declaration`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        setUploadedSwornDeclarations((current) => [uploadResponse.data, ...current]);
-        setSwornFile(null);
-        setSwornError('');
-      }
-
       if (present) await api.post(`/itse/${id}/request-classification`);
       await onSuccess();
       onClose();
     } catch (err: unknown) {
-      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string; establishmentRiskDeclaration?: string; swornDeclaration?: string } }>(err)
+      const response = axios.isAxiosError<{ message?: string | string[]; errors?: FieldErrors & { establishmentFunctions?: string; establishmentRiskDeclaration?: string } }>(err)
         ? err.response?.data
         : undefined;
       const message = response?.message;
       if (response?.errors) {
         if (response.errors.establishmentFunctions) setFunctionsError(response.errors.establishmentFunctions);
         if (response.errors.establishmentRiskDeclaration) setRiskDeclarationError(response.errors.establishmentRiskDeclaration);
-        if (response.errors.swornDeclaration) {
-          setSwornError(response.errors.swornDeclaration);
-          document.getElementById('request-sworn-declaration')?.focus();
-        }
         const firstField = Object.keys(response.errors).find((key): key is FieldName => key in fields);
         if (firstField) {
           setFieldErrors(response.errors);
@@ -435,7 +361,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
         {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem' }}>{error}</p>}
         <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
           1) Envía tus datos y el Anexo 2 para que el funcionario clasifique el nivel de riesgo (Anexo 3).
-          2) Si resulta Bajo o Medio, podrás simular el pago de la tasa oficial, adjuntar tu Anexo 4 y presentar formalmente (ahí inicia el plazo de 9 días hábiles).
+          2) Si resulta Bajo o Medio, en «Pagar y presentar» simularás el pago de la tasa oficial y adjuntarás el Anexo 4 en PDF antes de presentar formalmente.
         </p>
         <form noValidate onSubmit={(e) => { e.preventDefault(); void save(true); }}>
           <fieldset disabled={loading} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
@@ -572,45 +498,6 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
               </div>}
             </div>
             {field('description', 'Detalle u observaciones adicionales (opcional)', 'text', 'Información adicional relevante para la revisión')}
-            <div style={{ marginBottom: '1.5rem', padding: '0.9rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc' }}>
-              <h4 style={{ marginBottom: '0.4rem' }}>Declaración Jurada de Cumplimiento de Condiciones de Seguridad (Anexo 4 · opcional en esta etapa)</h4>
-              <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.75rem' }}>
-                Puedes descargar el formato oficial ahora o adjuntar el PDF firmado luego de que el funcionario clasifique el riesgo (antes de presentar formalmente).
-              </p>
-              <div style={{ marginBottom: '0.75rem' }}>
-                <button type="button" onClick={() => void downloadAnnex4()} disabled={downloadingFormat} style={btnSecondaryStyle}>
-                  {downloadingFormat ? 'Descargando formato...' : 'Descargar formato oficial (Anexo 4 · PDF)'}
-                </button>
-              </div>
-              {uploadedSwornDeclarations.length > 0 && (
-                <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 0.75rem' }}>
-                  {uploadedSwornDeclarations.map((doc) => (
-                    <li key={doc.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', padding: '0.4rem 0', fontSize: '0.85rem' }}>
-                      <span>Adjunta: <strong>{doc.originalName}</strong> ({(doc.size / 1024).toFixed(1)} KB)</span>
-                      <button type="button" disabled={downloadingDocId !== null} onClick={() => void downloadExistingDocument(doc.id, doc.originalName)} style={btnSecondaryStyle}>
-                        {downloadingDocId === doc.id ? 'Descargando...' : 'Descargar'}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <label htmlFor="request-sworn-declaration" style={labelStyle}>
-                Adjuntar Declaración Jurada firmada (PDF)
-              </label>
-              <input
-                id="request-sworn-declaration"
-                type="file"
-                accept=".pdf,application/pdf"
-                onChange={(event) => {
-                  setSwornFile(event.target.files?.[0] ?? null);
-                  setSwornError('');
-                }}
-                style={inputStyle}
-              />
-              {swornFile && <p style={{ fontSize: '0.8rem', color: '#0f766e', marginTop: '0.35rem' }}>Archivo seleccionado: {swornFile.name}</p>}
-              {swornError && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginTop: '0.4rem' }}>{swornError}</p>}
-              <p style={{ color: '#64748b', fontSize: '0.78rem', marginTop: '0.5rem' }}>{ACADEMIC_WATERMARK}</p>
-            </div>
             <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
               <button type="button" onClick={onClose} style={btnSecondaryStyle}>Cancelar</button>
               <button type="button" onClick={() => void save(false)} style={btnSecondaryStyle}>

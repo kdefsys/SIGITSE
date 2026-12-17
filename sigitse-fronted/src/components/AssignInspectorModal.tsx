@@ -1,19 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
+import type { InspectorOption } from '../types';
 
 interface Props {
   requestId: number | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: () => void | Promise<void>;
 }
 
 export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuccess }) => {
   const [inspectorId, setInspectorId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [inspectors, setInspectors] = useState<Array<{ id: number; name: string }>>([]);
+  const [inspectors, setInspectors] = useState<InspectorOption[]>([]);
   const [loadingInspectors, setLoadingInspectors] = useState(false);
 
   useEffect(() => {
@@ -24,8 +25,13 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
       setError('');
       setInspectorId('');
       try {
-        const response = await api.get<Array<{ id: number; name: string }>>('/itse/inspectors');
-        if (active) setInspectors(response.data);
+        const response = await api.get<InspectorOption[]>('/itse/inspectors');
+        if (active) {
+          setInspectors(response.data);
+          if (response.data.length > 0) {
+            setInspectorId(String(response.data[0].id));
+          }
+        }
       } catch (err: unknown) {
         if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores'));
       } finally {
@@ -45,10 +51,10 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
 
     try {
       await api.patch(`/itse/${requestId}/assign-inspector`, {
-        inspectorId: parseInt(inspectorId, 10),
+        inspectorId: Number.parseInt(inspectorId, 10),
       });
 
-      onSuccess();
+      await onSuccess();
       onClose();
     } catch (err: unknown) {
       setError(errorMessage(err, 'Error al asignar el inspector'));
@@ -70,8 +76,18 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
               onChange={(e) => setInspectorId(e.target.value)} style={inputStyle}
               disabled={loadingInspectors || loading}>
               <option value="">{loadingInspectors ? 'Cargando...' : 'Selecciona un inspector'}</option>
-              {inspectors.map((inspector) => <option key={inspector.id} value={inspector.id}>{inspector.name}</option>)}
+              {inspectors.map((inspector) => (
+                <option key={inspector.id} value={inspector.id}>
+                  {inspector.name} ({inspector.activeAssignments}{' '}
+                  {inspector.activeAssignments === 1 ? 'expediente activo' : 'expedientes activos'})
+                </option>
+              ))}
             </select>
+            {!loadingInspectors && inspectors.length > 0 && (
+              <p style={{ color: '#475569', fontSize: '0.8rem', marginTop: '0.35rem' }}>
+                Preseleccionado el inspector con menor carga activa.
+              </p>
+            )}
             {!loadingInspectors && inspectors.length === 0 && <p>No hay inspectores registrados.</p>}
           </div>
 

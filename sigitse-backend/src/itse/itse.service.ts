@@ -18,7 +18,6 @@ import {
 import { randomUUID } from 'crypto';
 import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
-import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { AnnulPaymentDto } from './dto/annul-payment.dto';
@@ -47,7 +46,6 @@ import { removeUploadedFile, validatePdfFile } from './pdf-validation';
 import { getProcedureFee } from './payment-catalog';
 
 const HISTORY_ACTION = {
-  RECEIVED: 'SOLICITUD_RECIBIDA',
   CLASSIFICATION_REQUESTED: 'CLASIFICACION_SOLICITADA',
   RISK_CLASSIFIED: 'RIESGO_CLASIFICADO',
   DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
@@ -492,63 +490,34 @@ export class ItseService {
     return this.findOne(id, userId, Role.ADMINISTRADO);
   }
 
-  async create(dto: CreateItseRequestDto, userId: number) {
-    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
-    validateRequestFields(dto, true);
-    const startedAt = new Date();
-    const dueAt = await this.calculateDueAt(startedAt);
-
-    return this.prisma.$transaction(async (transaction) => {
-      const request = await transaction.itseRequest.create({
-        data: {
-          applicationCase: dto.applicationCase,
-          establishmentFunctions: dto.establishmentFunctions,
-          title: dto.title,
-          description: dto.description ?? '',
-          applicantName: dto.applicantName,
-          applicantCondition: dto.applicantCondition,
-          applicantAddress: dto.applicantAddress,
-          applicantDocumentType: dto.applicantDocumentType,
-          applicantDocumentNumber: dto.applicantDocumentNumber,
-          applicantEmail: dto.applicantEmail,
-          applicantPhone: dto.applicantPhone,
-          applicantPhoneCountry: dto.applicantPhoneCountry,
-          establishmentBusinessName: dto.establishmentBusinessName,
-          establishmentRuc: dto.establishmentRuc,
-          establishmentAddress: dto.establishmentAddress,
-          establishmentReference: dto.establishmentReference,
-          establishmentLocality: dto.establishmentLocality,
-          establishmentDistrict: dto.establishmentDistrict,
-          establishmentActivity: dto.establishmentActivity,
-          establishmentOpeningHours: dto.establishmentOpeningHours,
-          establishmentArea: dto.establishmentArea,
-          establishmentFloorCount: dto.establishmentFloorCount,
-          establishmentOperatingFloors: dto.establishmentOperatingFloors,
-          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
-          userId,
-          startedAt,
-          dueAt,
-        },
-      });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: request.id,
-          actorId: userId,
-          action: HISTORY_ACTION.RECEIVED,
-          description: 'Solicitud recibida por el servidor.',
-          toStatus: request.status,
-        },
-      });
-      return request;
-    });
-  }
-
-  listInspectors() {
-    return this.prisma.user.findMany({
+  async listInspectors() {
+    const inspectors = await this.prisma.user.findMany({
       where: { role: Role.INSPECTOR },
-      select: { id: true, name: true },
+      select: {
+        id: true,
+        name: true,
+        _count: {
+          select: {
+            inspectorRequests: {
+              where: { status: RequestStatus.EN_REVISION },
+            },
+          },
+        },
+      },
       orderBy: { name: 'asc' },
     });
+
+    return inspectors
+      .map((inspector) => ({
+        id: inspector.id,
+        name: inspector.name,
+        activeAssignments: inspector._count.inspectorRequests,
+      }))
+      .sort(
+        (a, b) =>
+          a.activeAssignments - b.activeAssignments ||
+          a.name.localeCompare(b.name, 'es'),
+      );
   }
 
   async findAll(userId: number, role: Role) {
@@ -628,13 +597,10 @@ export class ItseService {
       await removeUploadedFile(file?.path);
       throw new NotFoundException('Solicitud no encontrada.');
     }
-    if (
-      request.status !== RequestStatus.BORRADOR &&
-      request.status !== RequestStatus.PENDIENTE_PAGO
-    ) {
+    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
       await removeUploadedFile(file?.path);
       throw new BadRequestException(
-        'La declaración jurada inicial solo puede adjuntarse antes de presentar la solicitud.',
+        'La Declaración Jurada (Anexo 4) solo puede adjuntarse cuando el riesgo fue clasificado como Bajo o Medio (Pendiente de pago).',
       );
     }
     await validatePdfFile(file);
@@ -1064,7 +1030,13 @@ export class ItseService {
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.update({
         where: { id: itseRequestId },
-        data: { inspectorId: dto.inspectorId, status: 'EN_REVISION' },
+        data: {
+          inspectorId: dto.inspectorId,
+          status: RequestStatus.EN_REVISION,
+          inspectionResult: null,
+          inspectionObservation: null,
+          inspectionRespondedAt: null,
+        },
       });
       await transaction.itseRequestHistory.create({
         data: {

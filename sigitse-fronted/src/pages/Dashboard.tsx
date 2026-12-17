@@ -53,7 +53,7 @@ export const Dashboard: React.FC = () => {
   // Estados para abrir modales
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
-  const [selectedClassifyId, setSelectedClassifyId] = useState<number | null>(null);
+  const [selectedClassifyRequest, setSelectedClassifyRequest] = useState<ItseRequest | null>(null);
   const [selectedCompleteRequest, setSelectedCompleteRequest] = useState<ItseRequest | null>(null);
   const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
@@ -604,7 +604,7 @@ export const Dashboard: React.FC = () => {
 
                           {user?.role === Role.FUNCIONARIO && req.status === 'POR_CLASIFICAR' && (
                             <button
-                              onClick={() => setSelectedClassifyId(req.id)}
+                              onClick={() => setSelectedClassifyRequest(req)}
                               style={{
                                 background: '#7c3aed',
                                 color: '#fff',
@@ -684,10 +684,10 @@ export const Dashboard: React.FC = () => {
         />
       )}
       <ClassifyRiskModal
-        key={selectedClassifyId ?? 'classify-closed'}
-        requestId={selectedClassifyId}
-        isOpen={!!selectedClassifyId}
-        onClose={() => setSelectedClassifyId(null)}
+        key={selectedClassifyRequest?.id ?? 'classify-closed'}
+        request={selectedClassifyRequest}
+        isOpen={!!selectedClassifyRequest}
+        onClose={() => setSelectedClassifyRequest(null)}
         onSuccess={fetchRequests}
       />
       <CompleteSubmissionModal
@@ -719,6 +719,7 @@ export const Dashboard: React.FC = () => {
         onSuccess={fetchRequests}
       />
       <AssignInspectorModal
+        key={selectedAssignId ?? 'assign-closed'}
         requestId={selectedAssignId}
         isOpen={!!selectedAssignId}
         onClose={() => setSelectedAssignId(null)}

@@ -22,6 +22,29 @@ export const RequestStatus = {
 
 export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
 export type RiskLevel = 'BAJO' | 'MEDIO' | 'ALTO' | 'MUY_ALTO';
+export type RiskAdditionalFactorCode = 'GLP_OR_FUEL' | 'BOILER';
+
+export interface RiskMatrixMatchedCriterion {
+  code: string;
+  fire: RiskLevel;
+  collapse: RiskLevel;
+}
+
+export interface RiskMatrixAssessment {
+  fireRisk: RiskLevel;
+  collapseRisk: RiskLevel;
+  suggestedRiskLevel: RiskLevel;
+  suggestedProcedureCode: ItseProcedureCode | null;
+  matchedCriteria: RiskMatrixMatchedCriterion[];
+  additionalFactorsTriggered: RiskAdditionalFactorCode[];
+  suggestedCriterion: string;
+}
+
+export interface InspectorOption {
+  id: number;
+  name: string;
+  activeAssignments: number;
+}
 
 export interface User {
   id: number;
@@ -126,6 +149,7 @@ export interface ItseRequest {
     additionalFactors: { glpOrFuel: boolean | null; boiler: boolean | null };
     declarationAccepted: boolean;
   } | null;
+  riskAssessment?: RiskMatrixAssessment | null;
   inspectionResult?: 'CONFORME' | 'CON_OBSERVACIONES' | null;
   inspectionObservation?: string | null;
   inspectionRespondedAt?: string | null;

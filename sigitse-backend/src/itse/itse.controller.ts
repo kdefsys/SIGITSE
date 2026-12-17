@@ -25,7 +25,6 @@ import { randomUUID } from 'crypto';
 import { extname, resolve } from 'path';
 import { ItseService } from './itse.service';
 import { MAX_PDF_SIZE_BYTES } from './pdf-validation';
-import { CreateItseRequestDto } from './dto/create-itse-request.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -110,16 +109,6 @@ export class ItseController {
       req.user.userId,
       req.user.role,
     );
-  }
-
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('ADMINISTRADO')
-  @Post()
-  create(
-    @Body() createItseRequestDto: CreateItseRequestDto,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    return this.itseService.create(createItseRequestDto, req.user.userId);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

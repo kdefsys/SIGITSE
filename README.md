@@ -38,7 +38,6 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `POST` | `/auth/register` | Público | Registrar una cuenta |
 | `POST` | `/auth/login` | Público | Iniciar sesión y obtener un token |
 | `GET` | `/itse` | Administrado, funcionario o inspector | Listar solicitudes según el rol |
-| `POST` | `/itse` | Administrado | Crear una solicitud |
 | `GET` | `/itse/:id` | Administrado, funcionario o inspector | Consultar una solicitud |
 | `GET`, `POST` | `/itse/drafts` | Administrado | Listar o crear borradores |
 | `PATCH` | `/itse/:id/draft` | Administrado | Editar un borrador |

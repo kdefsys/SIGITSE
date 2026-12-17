@@ -8,6 +8,10 @@ import {
   Prisma,
   RiskLevel,
 } from '@prisma/client';
+import {
+  evaluateRiskMatrix,
+  type RiskMatrixAssessment,
+} from '../risk-matrix';
 
 export const itseRequestResponseInclude = {
   user: { select: { id: true, name: true, email: true } },
@@ -121,6 +125,7 @@ export interface ItseRequestResponseDto {
   establishmentFloorCount: number | null;
   establishmentOperatingFloors: string | null;
   establishmentRiskDeclaration: Prisma.JsonValue | null;
+  riskAssessment: RiskMatrixAssessment | null;
   inspectionResult: ItseRequestResponseRecord['inspectionResult'];
   inspectionObservation: string | null;
   inspectionRespondedAt: Date | null;
@@ -176,6 +181,7 @@ export function toItseRequestResponseDto(
     establishmentFloorCount: request.establishmentFloorCount,
     establishmentOperatingFloors: request.establishmentOperatingFloors,
     establishmentRiskDeclaration: request.establishmentRiskDeclaration,
+    riskAssessment: evaluateRiskMatrix(request.establishmentRiskDeclaration),
     inspectionResult: request.inspectionResult,
     inspectionObservation: request.inspectionObservation,
     inspectionRespondedAt: request.inspectionRespondedAt,

@@ -225,7 +225,16 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
           />
         </section>
 
-        <p style={{ color: '#64748b', fontSize: '0.78rem', marginBottom: '1rem' }}>{ACADEMIC_WATERMARK}</p>
+        <p style={{ color: '#64748b', fontSize: '0.78rem', marginBottom: '0.85rem' }}>{ACADEMIC_WATERMARK}</p>
+        {(!activePayment || !hasSwornDeclaration) && (
+          <div role="status" style={{ marginBottom: '0.9rem', padding: '0.7rem 0.85rem', borderRadius: '6px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.83rem' }}>
+            <strong>Requisitos pendientes para presentar:</strong>
+            <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.15rem' }}>
+              {!activePayment && <li>Falta simular el pago de la tasa oficial.</li>}
+              {!hasSwornDeclaration && <li>Falta adjuntar la Declaración Jurada firmada (Anexo 4 · PDF).</li>}
+            </ul>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           <button type="button" onClick={onClose} style={secondaryStyle}>Cerrar</button>
           <button
