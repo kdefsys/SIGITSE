@@ -64,6 +64,45 @@ export interface InspectionCatalogPayload {
   };
 }
 
+export type ConclusionRoute =
+  | 'ORDINARIO_FAVORABLE'
+  | 'ORDINARIO_DESFAVORABLE'
+  | 'CIERRE_DOCUMENTAL'
+  | 'CIERRE_RIESGO_FUERA_ALCANCE';
+
+export interface TechnicalReportSummary {
+  id: number;
+  version: number;
+  reportNumber: string;
+  result: 'CONFORME' | 'CON_OBSERVACIONES';
+  sha256: string;
+  photoCount: number;
+  generatedAt: string;
+  generatedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+}
+
+export interface ConclusionDocumentSummary {
+  id: number;
+  documentNumber: string;
+  route: ConclusionRoute;
+  outcome: RequestStatus;
+  motivation: string;
+  technicalReportId: number | null;
+  issuedAt: string;
+  issuedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+}
+
+export interface ItseCertificateSummary {
+  id: number;
+  certificateNumber: string;
+  verificationCode: string;
+  version: number;
+  issuedAt: string;
+  issuedDate: string;
+  expiresAt: string;
+  renewalReferenceDate: string;
+}
+
 export interface InspectionPhoto {
   id: number;
   visitId?: number | null;
@@ -285,6 +324,10 @@ export interface ItseRequest {
   inspectionChecklist?: InspectionChecklistItem[] | null;
   inspectionCatalog?: InspectionCatalogPayload | null;
   inspectionPhotos?: InspectionPhoto[];
+  latestTechnicalReport?: TechnicalReportSummary | null;
+  technicalReportsCount?: number;
+  conclusionDocument?: ConclusionDocumentSummary | null;
+  certificate?: ItseCertificateSummary | null;
   reviewObservation?: string | null;
   reviewCategories?: string[];
   subsanationNote?: string | null;

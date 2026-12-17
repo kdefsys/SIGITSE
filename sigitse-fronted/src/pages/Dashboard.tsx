@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../context/auth-context';
 import api from '../api/axios';
+import { errorMessage } from '../api/error-message';
 import { Role } from '../types';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
-import { formatShortDate, isRequestOverdue } from '../utils/request-workflow';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
@@ -21,6 +21,7 @@ import { RequestDetailView } from '../components/RequestDetailView';
 import { MyProfile } from '../components/MyProfile';
 import { CitizenRequestsView } from '../components/CitizenRequestsView';
 import { FuncionarioInboxView } from '../components/FuncionarioInboxView';
+import { InspectorInboxView } from '../components/InspectorInboxView';
 import {
   AlertCircleIcon,
   CheckIcon,
@@ -33,7 +34,6 @@ import {
   UserIcon,
   UsersIcon,
 } from '../components/ui/Icons';
-import { StatusBadge } from '../components/ui/StatusBadge';
 
 const ROLE_LABELS: Record<User['role'], string> = {
   [Role.ADMINISTRADO]: 'Administrado',
@@ -74,6 +74,7 @@ export const Dashboard: React.FC = () => {
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignRequest, setSelectedAssignRequest] = useState<ItseRequest | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
+  const [generatingReportId, setGeneratingReportId] = useState<number | null>(null);
 
   const fetchRequests = async (notice?: string) => {
     if (notice) setActionNotice(notice);
@@ -200,6 +201,20 @@ export const Dashboard: React.FC = () => {
     }
   };
 
+  const handleGenerateTechnicalReport = async (req: ItseRequest) => {
+    setGeneratingReportId(req.id);
+    setRequestsError('');
+    setActionNotice('');
+    try {
+      await api.post(`/itse/${req.id}/technical-report`);
+      await fetchRequests('Informe técnico y panel fotográfico emitidos.');
+    } catch (error) {
+      setRequestsError(errorMessage(error, 'No se pudo generar el informe técnico.'));
+    } finally {
+      setGeneratingReportId(null);
+    }
+  };
+
   const switchView = (view: 'requests' | 'drafts' | 'users' | 'profile') => {
     setActiveView(view);
     setSelectedDetailId(null);
@@ -264,7 +279,7 @@ export const Dashboard: React.FC = () => {
             ? 'Clasifica riesgos (Anexo 3), asigna inspectores y emite dictámenes dentro del plazo legal.'
             : user?.role === Role.ADMINISTRADO
               ? 'Sigue el estado paso a paso de tus solicitudes en la Municipalidad Distrital de San Miguel.'
-              : 'Registra el acta de verificación (Anexo 6a) de tus inspecciones asignadas.';
+              : 'Registra el acta de verificación (Anexo 6a), adjunta evidencias fotográficas y genera el informe técnico.';
 
   return (
     <div className="ds-workspace">
@@ -522,7 +537,9 @@ export const Dashboard: React.FC = () => {
                                 )}
                               </div>
                             </td>
-                            <td style={{ color: 'var(--ds-text-subtle)' }}>{registeredUser.email}</td>
+                            <td style={{ color: 'var(--ds-text-subtle)', overflowWrap: 'anywhere' }}>
+                              {registeredUser.email}
+                            </td>
                             <td className="tnum" style={{ color: 'var(--ds-text-subtle)' }}>
                               {new Date(registeredUser.createdAt).toLocaleDateString('es-PE')}
                             </td>
@@ -644,8 +661,7 @@ export const Dashboard: React.FC = () => {
                       <table className="ds-table">
                         <thead>
                           <tr>
-                            <th>Exp.</th>
-                            <th>Establecimiento</th>
+                            <th>Borrador</th>
                             <th>Última edición</th>
                             <th>Acciones</th>
                           </tr>
@@ -653,15 +669,15 @@ export const Dashboard: React.FC = () => {
                         <tbody>
                           {drafts.map((draft) => (
                             <tr key={draft.id}>
-                              <td className="mono" style={{ fontWeight: 600 }}>
-                                #{draft.id}
-                              </td>
                               <td>
-                                <strong style={{ fontWeight: 600 }}>
-                                  {draft.title.trim() || `Borrador #${draft.id}`}
-                                </strong>
+                                <div className="ds-table-cell-stack">
+                                  <span className="mono ds-table-code">#{draft.id}</span>
+                                  <strong className="ds-table-title">
+                                    {draft.title.trim() || `Borrador #${draft.id}`}
+                                  </strong>
+                                </div>
                               </td>
-                              <td className="tnum" style={{ color: 'var(--ds-text-subtle)' }}>
+                              <td className="tnum" style={{ color: 'var(--ds-text-subtle)', whiteSpace: 'nowrap' }}>
                                 {new Date(draft.updatedAt).toLocaleDateString('es-PE')}
                               </td>
                               <td>
@@ -675,7 +691,7 @@ export const Dashboard: React.FC = () => {
                                   </button>
                                   <button
                                     type="button"
-                                    className="ds-btn ds-btn-sm ds-btn-subtle"
+                                    className="ds-btn ds-btn-sm ds-btn-secondary"
                                     onClick={() => setSelectedDetailId(draft.id)}
                                   >
                                     Ver
@@ -713,7 +729,7 @@ export const Dashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="ds-btn ds-btn-sm ds-btn-subtle"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
                             onClick={() => setSelectedDetailId(draft.id)}
                           >
                             Ver
@@ -751,178 +767,16 @@ export const Dashboard: React.FC = () => {
               onReview={(req) => setSelectedReviewRequest(req)}
             />
           ) : (
-            <div>
-              {requestsError && (
-                <div className="ds-banner ds-banner-danger" role="alert">
-                  <AlertCircleIcon size={16} className="ds-banner-icon" />
-                  <span>{requestsError}</span>
-                </div>
-              )}
-              <section className="ds-table-container">
-                <div className="ds-panel-header">
-                  <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                    Expedientes asignados
-                  </h2>
-                </div>
-                {loading ? (
-                  <div className="ds-panel-body">
-                    <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando datos...</p>
-                  </div>
-                ) : requests.length === 0 ? (
-                  <div className="ds-panel-body">
-                    <p style={{ color: 'var(--ds-text-subtlest)' }}>No hay inspecciones asignadas por el momento.</p>
-                  </div>
-                ) : (
-                  <div className="ds-table-scroll">
-                    <table className="ds-table">
-                      <thead>
-                        <tr>
-                          <th>Exp.</th>
-                          <th>Expediente</th>
-                          <th>Estado</th>
-                          <th>Vencimiento</th>
-                          <th>Documentos</th>
-                          <th>Acciones</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {requests.map((req) => (
-                          <tr key={req.id}>
-                            <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                              {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
-                            </td>
-                            <td>
-                              <strong style={{ fontWeight: 600 }}>{req.title}</strong>
-                              {req.activeVisit && (
-                                <div
-                                  className="tnum"
-                                  style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}
-                                >
-                                  Visita: {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–
-                                  {req.activeVisit.endTime}
-                                </div>
-                              )}
-                              {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
-                                <div style={{ marginTop: '4px' }}>
-                                  <span className="ds-lozenge ds-lozenge-info tnum">
-                                    Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
-                                  </span>
-                                </div>
-                              )}
-                            </td>
-                            <td>
-                              <StatusBadge status={req.status} />
-                            </td>
-                            <td className="tnum">
-                              {req.dueAt ? (
-                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                                  <span>{formatShortDate(req.dueAt)}</span>
-                                  {isRequestOverdue(req) && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
-                                </span>
-                              ) : (
-                                'Sin fecha'
-                              )}
-                            </td>
-                            <td className="tnum">{req.documents?.length ?? 0}</td>
-                            <td>
-                              <div className="ds-table-actions">
-                                {user?.role === Role.INSPECTOR &&
-                                  req.status === 'EN_REVISION' &&
-                                  !req.inspectionRespondedAt && (
-                                    <button
-                                      type="button"
-                                      className="ds-btn ds-btn-sm ds-btn-primary"
-                                      onClick={() => setSelectedInspectionResultId(req.id)}
-                                    >
-                                      {req.activeVisit?.status === 'INICIADA' ||
-                                      (req.inspectionCatalog?.items?.length ?? 0) > 0
-                                        ? 'Continuar inspección'
-                                        : 'Completar inspección'}
-                                    </button>
-                                  )}
-                                <button
-                                  type="button"
-                                  className="ds-btn ds-btn-sm ds-btn-subtle"
-                                  onClick={() => setSelectedDetailId(req.id)}
-                                >
-                                  Ver detalle
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </section>
-
-              {!loading && requests.length > 0 && (
-                <div className="ds-table-mobile">
-                  {requests.map((req) => (
-                    <article key={req.id} className="ds-table-mobile-card">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                        <div>
-                          <span className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', fontWeight: 600 }}>
-                            {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
-                          </span>
-                          <h4 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600 }}>{req.title}</h4>
-                          {req.activeVisit && (
-                            <p className="tnum" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)' }}>
-                              Visita: {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–
-                              {req.activeVisit.endTime}
-                            </p>
-                          )}
-                          {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
-                            <span className="ds-lozenge ds-lozenge-info tnum" style={{ marginTop: '4px' }}>
-                              Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
-                            </span>
-                          )}
-                        </div>
-                        <StatusBadge status={req.status} />
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
-                        <span className="tnum">
-                          <strong style={{ color: 'var(--ds-text)' }}>Plazo:</strong>{' '}
-                          {req.dueAt ? formatShortDate(req.dueAt) : 'Sin fecha'}
-                          {isRequestOverdue(req) && (
-                            <span className="ds-lozenge ds-lozenge-danger" style={{ marginLeft: '6px' }}>
-                              Vencido
-                            </span>
-                          )}
-                        </span>
-                        <span className="tnum">
-                          <strong style={{ color: 'var(--ds-text)' }}>Docs:</strong> {req.documents?.length ?? 0}
-                        </span>
-                      </div>
-                      <div className="ds-table-actions">
-                        {user?.role === Role.INSPECTOR &&
-                          req.status === 'EN_REVISION' &&
-                          !req.inspectionRespondedAt && (
-                            <button
-                              type="button"
-                              className="ds-btn ds-btn-sm ds-btn-primary"
-                              onClick={() => setSelectedInspectionResultId(req.id)}
-                            >
-                              {req.activeVisit?.status === 'INICIADA' ||
-                              (req.inspectionCatalog?.items?.length ?? 0) > 0
-                                ? 'Continuar inspección'
-                                : 'Completar inspección'}
-                            </button>
-                          )}
-                        <button
-                          type="button"
-                          className="ds-btn ds-btn-sm ds-btn-subtle"
-                          onClick={() => setSelectedDetailId(req.id)}
-                        >
-                          Ver detalle
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
+            <InspectorInboxView
+              requests={requests}
+              loading={loading}
+              error={requestsError}
+              generatingReportId={generatingReportId}
+              onRetry={() => void fetchRequests()}
+              onInspect={(id) => setSelectedInspectionResultId(id)}
+              onGenerateReport={(req) => void handleGenerateTechnicalReport(req)}
+              onViewDetail={(id) => setSelectedDetailId(id)}
+            />
           )}
             </>
           )}
@@ -982,6 +836,7 @@ export const Dashboard: React.FC = () => {
         request={selectedReviewRequest}
         isOpen={!!selectedReviewRequest}
         onClose={() => setSelectedReviewRequest(null)}
+        onReportGenerated={() => fetchRequests('Informe técnico y panel fotográfico emitidos.')}
         onSuccess={() => fetchRequests('Dictamen registrado correctamente.')}
       />
       <SubsanationModal

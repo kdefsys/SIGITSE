@@ -35,6 +35,7 @@ import {
   canAccessItseRequest,
   findItseRequestDetail,
 } from './itse-access.helper';
+import { ItseClosingService } from './itse-closing.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItseInspectionService } from './itse-inspection.service';
@@ -64,6 +65,7 @@ export class ItseService {
     private readonly paymentsService: ItsePaymentsService,
     private readonly visitsService: ItseVisitsService,
     private readonly workflowService: ItseWorkflowService,
+    private readonly closingService: ItseClosingService,
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
@@ -843,6 +845,22 @@ export class ItseService {
       userId,
       role,
     );
+  }
+
+  generateTechnicalReport(id: number, userId: number, role: Role) {
+    return this.closingService.generateTechnicalReport(id, userId, role);
+  }
+
+  getTechnicalReportForDownload(id: number, userId: number, role: Role) {
+    return this.closingService.downloadTechnicalReportPdf(id, userId, role);
+  }
+
+  getConclusionForDownload(id: number, userId: number, role: Role) {
+    return this.closingService.downloadConclusionPdf(id, userId, role);
+  }
+
+  getCertificateForDownload(id: number, userId: number, role: Role) {
+    return this.closingService.downloadCertificatePdf(id, userId, role);
   }
 
   private async getApplicantProfile(userId: number) {

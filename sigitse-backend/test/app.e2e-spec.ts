@@ -84,6 +84,30 @@ describe('AppController (e2e)', () => {
       .expect(401);
   });
 
+  it('/itse/1/technical-report (POST) requires authentication', () => {
+    return request(app.getHttpServer())
+      .post('/itse/1/technical-report')
+      .expect(401);
+  });
+
+  it('/itse/1/technical-report/download (GET) requires authentication', () => {
+    return request(app.getHttpServer())
+      .get('/itse/1/technical-report/download')
+      .expect(401);
+  });
+
+  it('/itse/1/conclusion/download (GET) requires authentication', () => {
+    return request(app.getHttpServer())
+      .get('/itse/1/conclusion/download')
+      .expect(401);
+  });
+
+  it('/itse/1/certificate/download (GET) requires authentication', () => {
+    return request(app.getHttpServer())
+      .get('/itse/1/certificate/download')
+      .expect(401);
+  });
+
   it('/admin/users (GET) requires authentication', () => {
     return request(app.getHttpServer()).get('/admin/users').expect(401);
   });

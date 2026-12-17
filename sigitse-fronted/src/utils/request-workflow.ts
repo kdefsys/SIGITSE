@@ -237,7 +237,7 @@ function matchesOperatorFilter(
     case 'LISTOS_DICTAMEN':
       return (
         request.status === RequestStatus.EN_REVISION &&
-        Boolean(request.inspectionRespondedAt)
+        Boolean(request.latestTechnicalReport)
       );
     case 'OBSERVADOS':
       return request.status === RequestStatus.OBSERVADO;
@@ -271,7 +271,7 @@ export function computeOperatorFilterCounts(
     }
     if (
       request.status === RequestStatus.EN_REVISION &&
-      request.inspectionRespondedAt
+      Boolean(request.latestTechnicalReport)
     ) {
       counts.LISTOS_DICTAMEN += 1;
     }
@@ -282,36 +282,227 @@ export function computeOperatorFilterCounts(
   return counts;
 }
 
+function matchesSearchQuery(request: ItseRequest, query: string): boolean {
+  const normalizedQuery = query.trim().toLowerCase();
+  if (!normalizedQuery) return true;
+
+  const idQuery = normalizedQuery.startsWith('#')
+    ? normalizedQuery.slice(1)
+    : normalizedQuery;
+
+  const haystacks = [
+    String(request.id),
+    `#${request.id}`,
+    request.expedienteNumber ?? '',
+    request.title,
+    request.establishmentBusinessName ?? '',
+    request.applicantName ?? '',
+    request.user?.name ?? '',
+    request.establishmentRuc ?? '',
+    request.inspector?.name ?? '',
+  ];
+
+  return haystacks.some((value) => {
+    const lower = value.toLowerCase();
+    return lower.includes(normalizedQuery) || (idQuery.length > 0 && lower === idQuery);
+  });
+}
+
+function compareByDeadlineAndId(a: ItseRequest, b: ItseRequest): number {
+  const aDue = a.dueAt ? a.dueAt.slice(0, 10) : '9999-12-31';
+  const bDue = b.dueAt ? b.dueAt.slice(0, 10) : '9999-12-31';
+  if (aDue !== bDue) return aDue.localeCompare(bDue);
+  return b.id - a.id;
+}
+
+function getOperatorPriorityRank(request: ItseRequest, todayIso: string): number {
+  if (
+    isRequestOverdue(request, todayIso) ||
+    (request.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
+      isDocumentRequirementOverdue(request, todayIso))
+  ) {
+    return 0;
+  }
+  if (
+    request.status === RequestStatus.POR_CLASIFICAR ||
+    request.status === RequestStatus.DOCUMENTOS_SUBSANADOS ||
+    request.status === RequestStatus.PENDIENTE ||
+    (request.status === RequestStatus.EN_REVISION &&
+      Boolean(request.latestTechnicalReport))
+  ) {
+    return 1;
+  }
+  if (request.status === RequestStatus.EN_REVISION) {
+    return 2;
+  }
+  if (
+    request.status === RequestStatus.APROBADO ||
+    request.status === RequestStatus.RECHAZADO
+  ) {
+    return 4;
+  }
+  return 3;
+}
+
 export function filterOperatorRequests(
   requests: readonly ItseRequest[],
   filter: OperatorFilterKey,
   query: string,
   todayIso: string = limaTodayIso(),
 ): ItseRequest[] {
-  const normalizedQuery = query.trim().toLowerCase();
-  const idQuery = normalizedQuery.startsWith('#')
-    ? normalizedQuery.slice(1)
-    : normalizedQuery;
-
-  return requests.filter((request) => {
-    if (!matchesOperatorFilter(request, filter, todayIso)) return false;
-    if (!normalizedQuery) return true;
-
-    const haystacks = [
-      String(request.id),
-      `#${request.id}`,
-      request.expedienteNumber ?? '',
-      request.title,
-      request.establishmentBusinessName ?? '',
-      request.applicantName ?? '',
-      request.user?.name ?? '',
-      request.establishmentRuc ?? '',
-      request.inspector?.name ?? '',
-    ];
-
-    return haystacks.some((value) => {
-      const lower = value.toLowerCase();
-      return lower.includes(normalizedQuery) || (idQuery.length > 0 && lower === idQuery);
+  return requests
+    .filter(
+      (request) =>
+        matchesOperatorFilter(request, filter, todayIso) &&
+        matchesSearchQuery(request, query),
+    )
+    .sort((a, b) => {
+      const rankDiff =
+        getOperatorPriorityRank(a, todayIso) - getOperatorPriorityRank(b, todayIso);
+      if (rankDiff !== 0) return rankDiff;
+      return compareByDeadlineAndId(a, b);
     });
-  });
+}
+
+export type InspectorFilterKey =
+  | 'ALL'
+  | 'POR_INSPECCIONAR'
+  | 'INFORME_PENDIENTE'
+  | 'CON_INFORME';
+
+export type InspectorFilterCounts = Record<InspectorFilterKey, number>;
+
+export type InspectorStageKey =
+  | 'POR_INSPECCIONAR'
+  | 'INFORME_PENDIENTE'
+  | 'CON_INFORME'
+  | 'OTRO';
+
+export interface InspectorStageInfo {
+  stage: InspectorStageKey;
+  badgeLabel: string;
+  badgeTone: 'info' | 'warning' | 'success' | 'neutral' | 'danger';
+  detailText: string | null;
+}
+
+export function getInspectorStage(request: ItseRequest): InspectorStageInfo {
+  if (request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt) {
+    const draftCount = request.inspectionCatalog?.items?.length ?? 0;
+    let detailText: string | null = null;
+    if (draftCount > 0) {
+      detailText = `Borrador ${draftCount}/67`;
+    } else if (request.activeVisit?.status === 'INICIADA') {
+      detailText = 'Visita en curso';
+    }
+    return {
+      stage: 'POR_INSPECCIONAR',
+      badgeLabel: 'Pendiente de acta',
+      badgeTone: 'info',
+      detailText,
+    };
+  }
+
+  if (
+    request.status === RequestStatus.EN_REVISION &&
+    Boolean(request.inspectionRespondedAt) &&
+    !request.latestTechnicalReport
+  ) {
+    return {
+      stage: 'INFORME_PENDIENTE',
+      badgeLabel: 'Informe pendiente',
+      badgeTone: 'warning',
+      detailText:
+        request.inspectionResult === 'CONFORME'
+          ? 'Acta: Conforme'
+          : 'Acta: Con observaciones',
+    };
+  }
+
+  if (request.status === RequestStatus.EN_REVISION && Boolean(request.latestTechnicalReport)) {
+    const actaText =
+      request.inspectionResult === 'CONFORME'
+        ? 'Acta: Conforme'
+        : 'Acta: Con observaciones';
+    return {
+      stage: 'CON_INFORME',
+      badgeLabel: `Informe v${request.latestTechnicalReport!.version}`,
+      badgeTone: 'info',
+      detailText: `${actaText} · En dictamen`,
+    };
+  }
+
+  return {
+    stage: 'OTRO',
+    badgeLabel: STATUS_LABELS[request.status] ?? request.status,
+    badgeTone: 'neutral',
+    detailText: request.latestTechnicalReport
+      ? `Informe v${request.latestTechnicalReport.version}`
+      : null,
+  };
+}
+
+function matchesInspectorFilter(
+  request: ItseRequest,
+  filter: InspectorFilterKey,
+): boolean {
+  const { stage } = getInspectorStage(request);
+  switch (filter) {
+    case 'ALL':
+      return true;
+    case 'POR_INSPECCIONAR':
+      return stage === 'POR_INSPECCIONAR';
+    case 'INFORME_PENDIENTE':
+      return stage === 'INFORME_PENDIENTE';
+    case 'CON_INFORME':
+      return Boolean(request.latestTechnicalReport);
+  }
+}
+
+export function computeInspectorFilterCounts(
+  requests: readonly ItseRequest[],
+): InspectorFilterCounts {
+  const counts: InspectorFilterCounts = {
+    ALL: requests.length,
+    POR_INSPECCIONAR: 0,
+    INFORME_PENDIENTE: 0,
+    CON_INFORME: 0,
+  };
+
+  for (const request of requests) {
+    const { stage } = getInspectorStage(request);
+    if (stage === 'POR_INSPECCIONAR') counts.POR_INSPECCIONAR += 1;
+    if (stage === 'INFORME_PENDIENTE') counts.INFORME_PENDIENTE += 1;
+    if (request.latestTechnicalReport) counts.CON_INFORME += 1;
+  }
+
+  return counts;
+}
+
+function getInspectorPriorityRank(request: ItseRequest, todayIso: string): number {
+  const { stage } = getInspectorStage(request);
+  const overdue = isRequestOverdue(request, todayIso);
+  if (stage === 'POR_INSPECCIONAR') return overdue ? 0 : 1;
+  if (stage === 'INFORME_PENDIENTE') return overdue ? 2 : 3;
+  if (stage === 'CON_INFORME') return 4;
+  return 5;
+}
+
+export function filterAndSortInspectorRequests(
+  requests: readonly ItseRequest[],
+  filter: InspectorFilterKey,
+  query: string,
+  todayIso: string = limaTodayIso(),
+): ItseRequest[] {
+  return requests
+    .filter(
+      (request) =>
+        matchesInspectorFilter(request, filter) &&
+        matchesSearchQuery(request, query),
+    )
+    .sort((a, b) => {
+      const rankDiff =
+        getInspectorPriorityRank(a, todayIso) - getInspectorPriorityRank(b, todayIso);
+      if (rankDiff !== 0) return rankDiff;
+      return compareByDeadlineAndId(a, b);
+    });
 }

@@ -373,7 +373,7 @@ export function sanitizePdfText(text: string): string {
   return output.replace(/ +/g, ' ').trim();
 }
 
-function formatLimaDateTime(iso: string | null): string {
+export function formatLimaDateTime(iso: string | null): string {
   if (!iso) return 'No registrado';
   return new Intl.DateTimeFormat('es-PE', {
     dateStyle: 'medium',
@@ -382,7 +382,7 @@ function formatLimaDateTime(iso: string | null): string {
   }).format(new Date(iso));
 }
 
-function formatUtcDate(iso: string | null): string {
+export function formatUtcDate(iso: string | null): string {
   if (!iso) return 'No registrado';
   const normalized = iso.length === 10 ? `${iso}T00:00:00.000Z` : iso;
   return new Intl.DateTimeFormat('es-PE', {
@@ -391,7 +391,7 @@ function formatUtcDate(iso: string | null): string {
   }).format(new Date(normalized));
 }
 
-function wrapText(
+export function wrapText(
   text: string,
   font: PDFFont,
   fontSize: number,

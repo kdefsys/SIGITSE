@@ -135,6 +135,11 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                       {request.activeVisit.endTime}
                     </span>
                   )}
+                  {request.status === RequestStatus.APROBADO && request.certificate && (
+                    <span className="ds-lozenge ds-lozenge-success mono">
+                      Certificado {request.certificate.certificateNumber}
+                    </span>
+                  )}
                 </div>
               </div>
 

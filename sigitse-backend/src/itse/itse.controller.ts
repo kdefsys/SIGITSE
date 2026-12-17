@@ -253,11 +253,74 @@ export class ItseController {
       req.user.userId,
       req.user.role,
     );
-    const filename = encodeURIComponent(cargo.filename);
-    return new StreamableFile(cargo.buffer, {
+    return this.pdfStream(cargo.filename, cargo.buffer);
+  }
+
+  private pdfStream(filename: string, buffer: Buffer): StreamableFile {
+    const encoded = encodeURIComponent(filename);
+    return new StreamableFile(buffer, {
       type: 'application/pdf',
-      disposition: `attachment; filename*=UTF-8''${filename}`,
+      disposition: `attachment; filename*=UTF-8''${encoded}`,
     });
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR', 'FUNCIONARIO')
+  @Post(':id/technical-report')
+  generateTechnicalReport(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.generateTechnicalReport(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/technical-report/download')
+  async downloadTechnicalReport(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const report = await this.itseService.getTechnicalReportForDownload(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
+    return this.pdfStream(report.filename, report.buffer);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/conclusion/download')
+  async downloadConclusion(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const doc = await this.itseService.getConclusionForDownload(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
+    return this.pdfStream(doc.filename, doc.buffer);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/certificate/download')
+  async downloadCertificate(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const cert = await this.itseService.getCertificateForDownload(
+      id,
+      req.user.userId,
+      req.user.role,
+    );
+    return this.pdfStream(cert.filename, cert.buffer);
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

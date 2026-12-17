@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { isAxiosError } from 'axios';
 import api from '../api/axios';
-import type { ItseRequest } from '../types';
+import { useAuth } from '../context/auth-context';
+import { Role, type ConclusionRoute, type ItseRequest } from '../types';
 import {
   applicationCaseOptions,
   establishmentFunctionOptions,
@@ -20,7 +21,7 @@ import {
   getCatalogItemMeta,
 } from '../inspection-catalog-67';
 import { PROCEDURE_SHORT_CODE, RISK_LABELS } from '../utils/request-workflow';
-import { AlertCircleIcon, ChevronLeftIcon } from './ui/Icons';
+import { AlertCircleIcon, CheckIcon, ChevronLeftIcon } from './ui/Icons';
 import { RiskBadge, StatusBadge } from './ui/StatusBadge';
 
 type DetailTab = 'resumen' | 'tecnica' | 'pagos' | 'historial';
@@ -65,6 +66,9 @@ const ACTION_LABELS: Record<string, string> = {
   VISITA_REPROGRAMADA: 'Visita de inspección reprogramada',
   VISITA_INICIADA: 'Visita de inspección iniciada',
   EVIDENCIA_FOTOGRAFICA_ADJUNTADA: 'Evidencia fotográfica adjuntada',
+  INFORME_TECNICO_EMITIDO: 'Informe técnico y panel fotográfico emitidos',
+  CONCLUSION_EMITIDA: 'Documento de conclusión emitido',
+  CERTIFICADO_EMITIDO: 'Certificado ITSE demostrativo emitido',
   SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
 };
 
@@ -90,11 +94,21 @@ const CHECKLIST_STATUS_STYLE: Record<'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA', { lab
   NO_APLICA: { label: 'No aplica', tone: 'ds-lozenge-neutral' },
 };
 
+const CONCLUSION_ROUTE_LABELS: Record<ConclusionRoute, string> = {
+  ORDINARIO_FAVORABLE: 'Procedimiento ordinario favorable',
+  ORDINARIO_DESFAVORABLE: 'Procedimiento ordinario desfavorable',
+  CIERRE_DOCUMENTAL: 'Cierre documental desfavorable',
+  CIERRE_RIESGO_FUERA_ALCANCE: 'Cierre por riesgo fuera del alcance ITSE posterior',
+};
+
 export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
+  const { user } = useAuth();
   const [request, setRequest] = useState<ItseRequest | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>('resumen');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [downloadingTarget, setDownloadingTarget] = useState<string | null>(null);
 
   useEffect(() => {
@@ -144,6 +158,32 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
     }
   };
 
+  const generateTechnicalReport = async () => {
+    setGeneratingReport(true);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await api.post<ItseRequest>(`/itse/${requestId}/technical-report`);
+      setRequest(data);
+      setNotice(
+        data.latestTechnicalReport
+          ? `Informe técnico ${data.latestTechnicalReport.reportNumber} disponible para descarga y conclusión.`
+          : 'Informe técnico generado correctamente.',
+      );
+    } catch (cause: unknown) {
+      const message = isAxiosError<{ message?: string | string[] }>(cause)
+        ? cause.response?.data?.message
+        : undefined;
+      setError(
+        Array.isArray(message)
+          ? message.join('. ')
+          : (message ?? 'No se pudo generar el informe técnico y panel fotográfico.'),
+      );
+    } finally {
+      setGeneratingReport(false);
+    }
+  };
+
   const overdue = request !== null && request.dueAt !== null && limaToday() > request.dueAt.slice(0, 10);
 
   const selectedRiskGroups = request?.establishmentRiskDeclaration
@@ -166,8 +206,17 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
 
   const docsCount = request?.documents?.length ?? 0;
   const hasCargoDoc = Boolean(request?.hasCargo || request?.expedienteNumber);
-  const totalDocsCount = docsCount + (hasCargoDoc ? 1 : 0);
+  const baseDocsCount = docsCount + (hasCargoDoc ? 1 : 0);
+  const closingDocsCount =
+    (request?.latestTechnicalReport ? 1 : 0) +
+    (request?.conclusionDocument ? 1 : 0) +
+    (request?.certificate ? 1 : 0);
+  const totalDocsCount = baseDocsCount + closingDocsCount;
   const historyCount = request?.history?.length ?? 0;
+  const canGenerateReport =
+    (user?.role === Role.INSPECTOR || user?.role === Role.FUNCIONARIO) &&
+    Boolean(request?.inspectionRespondedAt) &&
+    !request?.activeVisit;
 
   return (
     <div>
@@ -180,6 +229,13 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
         <div className="ds-banner ds-banner-danger" role="alert">
           <AlertCircleIcon size={16} className="ds-banner-icon" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {notice && (
+        <div className="ds-banner ds-banner-success" role="status">
+          <CheckIcon size={16} className="ds-banner-icon" />
+          <span>{notice}</span>
         </div>
       )}
 
@@ -232,6 +288,23 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                  {request.certificate && request.status === 'APROBADO' && (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-sm ds-btn-primary"
+                      disabled={downloadingTarget !== null}
+                      onClick={() =>
+                        void downloadAttachment(
+                          `/itse/${requestId}/certificate/download`,
+                          `${request.certificate!.certificateNumber}.pdf`,
+                          'certificate',
+                          'No se pudo descargar el certificado ITSE.',
+                        )
+                      }
+                    >
+                      {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
+                    </button>
+                  )}
                   {(request.hasCargo || request.expedienteNumber) && (
                     <button
                       type="button"
@@ -885,6 +958,89 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </section>
               )}
 
+              {(request.latestTechnicalReport || canGenerateReport) && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Informe técnico y panel fotográfico consolidado
+                      </h2>
+                      <p className="ds-panel-subtitle">
+                        Versión inmutable con evaluación completa, SHA-256 y evidencias fotográficas.
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {canGenerateReport && (
+                        <button
+                          type="button"
+                          className="ds-btn ds-btn-sm ds-btn-secondary"
+                          disabled={generatingReport || downloadingTarget !== null}
+                          onClick={() => void generateTechnicalReport()}
+                        >
+                          {generatingReport
+                            ? 'Generando informe...'
+                            : request.latestTechnicalReport
+                              ? 'Actualizar versión del informe'
+                              : 'Generar informe técnico y panel'}
+                        </button>
+                      )}
+                      {request.latestTechnicalReport && (
+                        <button
+                          type="button"
+                          className="ds-btn ds-btn-sm ds-btn-primary"
+                          disabled={downloadingTarget !== null}
+                          onClick={() =>
+                            void downloadAttachment(
+                              `/itse/${requestId}/technical-report/download`,
+                              `${request.latestTechnicalReport!.reportNumber}.pdf`,
+                              'technical-report',
+                              'No se pudo descargar el informe técnico.',
+                            )
+                          }
+                        >
+                          {downloadingTarget === 'technical-report'
+                            ? 'Descargando...'
+                            : 'Descargar informe (PDF)'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {request.latestTechnicalReport && (
+                    <div className="ds-panel-body">
+                      <dl className="ds-kv-grid">
+                        <div>
+                          <dt>Número de informe</dt>
+                          <dd className="mono">{request.latestTechnicalReport.reportNumber}</dd>
+                        </div>
+                        <div>
+                          <dt>Versión e integridad</dt>
+                          <dd className="mono">
+                            v{request.latestTechnicalReport.version} · {request.latestTechnicalReport.sha256.slice(0, 16)}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Fotografías incluidas</dt>
+                          <dd className="tnum">{request.latestTechnicalReport.photoCount} foto(s)</dd>
+                        </div>
+                        <div>
+                          <dt>Fecha de emisión</dt>
+                          <dd>{formatDate(request.latestTechnicalReport.generatedAt)}</dd>
+                        </div>
+                      </dl>
+                    </div>
+                  )}
+                </section>
+              )}
+
               {(request.reviewObservation || (request.reviewCategories && request.reviewCategories.length > 0)) && (
                 <section className="ds-panel">
                   <div className="ds-panel-header">
@@ -1189,10 +1345,119 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </div>
               </section>
 
+              {(request.latestTechnicalReport || request.conclusionDocument || request.certificate) && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Documentos de cierre y certificado ({closingDocsCount})
+                    </h2>
+                    <p className="ds-panel-subtitle">
+                      Documentos demostrativos emitidos por el sistema tras el cierre técnico o documental.
+                    </p>
+                  </div>
+                  <div className="ds-panel-body">
+                    <ul className="ds-doc-list">
+                      {request.latestTechnicalReport && (
+                        <li className="ds-doc-item">
+                          <div className="ds-doc-meta">
+                            <strong>
+                              Informe técnico y panel fotográfico (
+                              <span className="mono">{request.latestTechnicalReport.reportNumber}</span>)
+                            </strong>
+                            <span>
+                              v{request.latestTechnicalReport.version} · {request.latestTechnicalReport.photoCount} foto(s) ·{' '}
+                              {formatDate(request.latestTechnicalReport.generatedAt)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
+                            disabled={downloadingTarget !== null}
+                            onClick={() =>
+                              void downloadAttachment(
+                                `/itse/${requestId}/technical-report/download`,
+                                `${request.latestTechnicalReport!.reportNumber}.pdf`,
+                                'technical-report',
+                                'No se pudo descargar el informe técnico.',
+                              )
+                            }
+                          >
+                            {downloadingTarget === 'technical-report' ? 'Descargando...' : 'Descargar informe (PDF)'}
+                          </button>
+                        </li>
+                      )}
+                      {request.conclusionDocument && (
+                        <li className="ds-doc-item">
+                          <div className="ds-doc-meta">
+                            <strong>
+                              Documento de conclusión (
+                              <span className="mono">{request.conclusionDocument.documentNumber}</span>)
+                            </strong>
+                            <span>
+                              {CONCLUSION_ROUTE_LABELS[request.conclusionDocument.route]} ·{' '}
+                              {formatDate(request.conclusionDocument.issuedAt)}
+                            </span>
+                            <span>{request.conclusionDocument.motivation}</span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
+                            disabled={downloadingTarget !== null}
+                            onClick={() =>
+                              void downloadAttachment(
+                                `/itse/${requestId}/conclusion/download`,
+                                `${request.conclusionDocument!.documentNumber}.pdf`,
+                                'conclusion',
+                                'No se pudo descargar el documento de conclusión.',
+                              )
+                            }
+                          >
+                            {downloadingTarget === 'conclusion' ? 'Descargando...' : 'Descargar conclusión (PDF)'}
+                          </button>
+                        </li>
+                      )}
+                      {request.certificate && request.status === 'APROBADO' && (
+                        <li className="ds-doc-item">
+                          <div className="ds-doc-meta">
+                            <strong>
+                              Certificado ITSE demostrativo (
+                              <span className="mono">{request.certificate.certificateNumber}</span>)
+                            </strong>
+                            <span className="mono">
+                              Código de verificación: {request.certificate.verificationCode}
+                            </span>
+                            <span>
+                              Expedición: {formatDate(request.certificate.issuedDate)} · Caducidad:{' '}
+                              {formatDate(request.certificate.expiresAt)} · Renovación ref.:{' '}
+                              {formatDate(request.certificate.renewalReferenceDate)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-primary"
+                            disabled={downloadingTarget !== null}
+                            onClick={() =>
+                              void downloadAttachment(
+                                `/itse/${requestId}/certificate/download`,
+                                `${request.certificate!.certificateNumber}.pdf`,
+                                'certificate',
+                                'No se pudo descargar el certificado ITSE.',
+                              )
+                            }
+                          >
+                            {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
+                          </button>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </section>
+              )}
+
               <section className="ds-panel">
                 <div className="ds-panel-header">
                   <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                    Documentos ({totalDocsCount})
+                    Cargo y documentos del administrado ({baseDocsCount})
                   </h2>
                 </div>
                 <div className="ds-panel-body">

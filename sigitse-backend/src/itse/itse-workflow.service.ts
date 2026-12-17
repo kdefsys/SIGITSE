@@ -3,8 +3,10 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
+  ConclusionRoute,
   ItseProcedureCode,
   Prisma,
   RequestStatus,
@@ -38,6 +40,7 @@ import {
   isReviewableStatus,
   isTerminalStatus,
 } from './itse-state-machine';
+import { ItseClosingService } from './itse-closing.service';
 import { ItseVisitsService } from './itse-visits.service';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
@@ -55,6 +58,7 @@ export class ItseWorkflowService {
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
     private readonly visitsService: ItseVisitsService,
+    @Optional() private readonly closingService?: ItseClosingService,
   ) {}
 
   async classifyRisk(
@@ -124,6 +128,22 @@ export class ItseWorkflowService {
         fromStatus: currentRequest.status,
         toStatus: nextStatus,
       });
+      if (nextStatus === RequestStatus.RECHAZADO && this.closingService) {
+        await this.closingService.emitConclusionAndCertificateInTx(
+          transaction,
+          {
+            requestId: id,
+            actorId: userId,
+            route: ConclusionRoute.CIERRE_RIESGO_FUERA_ALCANCE,
+            outcome: RequestStatus.RECHAZADO,
+            motivation: summary,
+            supportNotes: [
+              `Nivel de riesgo clasificado: ${dto.riskLevel}.`,
+              `Sustento (Anexo 3): ${criterion}`,
+            ],
+          },
+        );
+      }
     });
 
     return findItseRequestDetail(this.prisma, id, userId, role);
@@ -267,7 +287,22 @@ export class ItseWorkflowService {
     }
     const currentRequest = await this.prisma.itseRequest.findFirst({
       where: buildRequestAccessWhere(id, userId, role),
-      select: { status: true, inspectorId: true, inspectionRespondedAt: true },
+      select: {
+        status: true,
+        inspectorId: true,
+        inspectionRespondedAt: true,
+        inspectionResult: true,
+        technicalReports: {
+          orderBy: { version: 'desc' },
+          take: 1,
+          select: {
+            id: true,
+            reportNumber: true,
+            version: true,
+            result: true,
+          },
+        },
+      },
     });
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
@@ -280,12 +315,26 @@ export class ItseWorkflowService {
         'La solicitud aún no ha sido presentada formalmente para dictamen.',
       );
     }
+    const latestReport = currentRequest.technicalReports?.[0] ?? null;
     if (
       reviewDto.action === ReviewAction.APROBAR &&
       (!currentRequest.inspectorId || !currentRequest.inspectionRespondedAt)
     ) {
       throw new BadRequestException(
         'Asigna un inspector y espera su resultado antes de aprobar la solicitud.',
+      );
+    }
+    if (
+      reviewDto.action === ReviewAction.APROBAR &&
+      currentRequest.inspectionResult === InspectionResult.CON_OBSERVACIONES
+    ) {
+      throw new BadRequestException(
+        'No se puede concluir favorablemente un expediente con resultado técnico desfavorable o con observaciones.',
+      );
+    }
+    if (reviewDto.action === ReviewAction.APROBAR && !latestReport) {
+      throw new BadRequestException(
+        'Genera primero el informe técnico y panel fotográfico antes de concluir favorablemente.',
       );
     }
 
@@ -338,6 +387,40 @@ export class ItseWorkflowService {
         fromStatus: currentRequest.status,
         toStatus: request.status,
       });
+      if (
+        this.closingService &&
+        (nextStatus === RequestStatus.APROBADO ||
+          nextStatus === RequestStatus.RECHAZADO)
+      ) {
+        const route =
+          nextStatus === RequestStatus.APROBADO
+            ? ConclusionRoute.ORDINARIO_FAVORABLE
+            : currentRequest.inspectionRespondedAt
+              ? ConclusionRoute.ORDINARIO_DESFAVORABLE
+              : ConclusionRoute.CIERRE_DOCUMENTAL;
+        const motivation =
+          nextStatus === RequestStatus.APROBADO
+            ? 'Procedimiento concluido favorablemente tras verificación técnica y emisión del informe técnico consolidado.'
+            : (observation ?? 'Cierre desfavorable del procedimiento ITSE.');
+        await this.closingService.emitConclusionAndCertificateInTx(
+          transaction,
+          {
+            requestId: id,
+            actorId: userId,
+            route,
+            outcome: nextStatus,
+            motivation,
+            technicalReportId: latestReport?.id ?? null,
+            technicalReportNumber: latestReport?.reportNumber ?? null,
+            technicalReportVersion: latestReport?.version ?? null,
+            technicalResult:
+              latestReport?.result ?? currentRequest.inspectionResult ?? null,
+            supportNotes: [categoryText, observation].filter(
+              (item): item is string => Boolean(item),
+            ),
+          },
+        );
+      }
       return request;
     });
   }

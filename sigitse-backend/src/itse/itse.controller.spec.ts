@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseController } from './itse.controller';
 import { ItseService } from './itse.service';
+import { ItseClosingService } from './itse-closing.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItseInspectionService } from './itse-inspection.service';
@@ -18,6 +19,7 @@ describe('ItseController', () => {
       controllers: [ItseController],
       providers: [
         ItseService,
+        ItseClosingService,
         ItseDocumentReviewService,
         ItseDocumentsService,
         ItseInspectionService,
