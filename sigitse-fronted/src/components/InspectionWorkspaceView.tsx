@@ -98,6 +98,8 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
   const [deliveryReceiptStatus, setDeliveryReceiptStatus] = useState<'' | DeliveryReceiptStatus>('');
   const [deliveryReceiptNote, setDeliveryReceiptNote] = useState('');
   const [result, setResult] = useState<'CONFORME' | 'CON_OBSERVACIONES'>('CONFORME');
+  const [openLifting, setOpenLifting] = useState(false);
+  const [liftingBusinessDays, setLiftingBusinessDays] = useState(2);
   const [observation, setObservation] = useState('');
 
   const [savingDraft, setSavingDraft] = useState(false);
@@ -486,10 +488,17 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
 
     setSubmittingFinal(true);
     try {
+      const sendLifting =
+        result === 'CON_OBSERVACIONES' &&
+        stats.noCumpleRelevant === 0 &&
+        stats.noCumpleMinor > 0 &&
+        !request?.observationLifting &&
+        openLifting;
       await api.patch(`/itse/${requestId}/inspection-result`, {
         result,
         observation: observation.trim(),
         catalogInspection: buildCatalogPayload(),
+        ...(sendLifting ? { openLifting: true, liftingBusinessDays } : {}),
       });
       await onCompleted();
       onBack();
@@ -1336,6 +1345,72 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                       onChange={(e) => setDeliveryReceiptNote(e.target.value)}
                     />
                   </div>
+                )}
+
+                {result === 'CON_OBSERVACIONES' && !request?.observationLifting && (
+                  stats.noCumpleRelevant > 0 ? (
+                    <div className="ds-banner ds-banner-warning" role="status">
+                      <AlertCircleIcon size={16} className="ds-banner-icon" />
+                      <span>
+                        Se registraron {stats.noCumpleRelevant} incumplimiento(s) relevante(s) en riesgo (K01–K51).
+                        Conforme al Art. 23 del D.S. N.° 002-2018-PCM no procede apertura de levantamiento de observaciones menores.
+                      </span>
+                    </div>
+                  ) : stats.noCumpleMinor > 0 ? (
+                    <div
+                      style={{
+                        padding: 'var(--ds-space-150)',
+                        border: '1px solid var(--ds-border)',
+                        borderRadius: 'var(--ds-radius-md)',
+                        background: 'var(--ds-surface-subtle)',
+                      }}
+                    >
+                      <label
+                        htmlFor={`${formId}-open-lifting`}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: '10px',
+                          cursor: isReadOnly || busy ? 'not-allowed' : 'pointer',
+                          fontWeight: 600,
+                          fontSize: 'var(--ds-text-body-sm)',
+                        }}
+                      >
+                        <input
+                          id={`${formId}-open-lifting`}
+                          type="checkbox"
+                          checked={openLifting}
+                          disabled={isReadOnly || busy}
+                          onChange={(e) => setOpenLifting(e.target.checked)}
+                          style={{ marginTop: '2px' }}
+                        />
+                        <span>
+                          Abrir levantamiento de observaciones menores (K52–K67) directamente al finalizar la visita
+                        </span>
+                      </label>
+                      <p className="ds-helper" style={{ marginTop: '6px' }}>
+                        Oportunidad única para el administrado ({stats.noCumpleMinor} observación(es) menor(es) no relevante(s) en riesgo). Si no la abres aquí, el funcionario podrá abrirla desde el dictamen tras el informe técnico.
+                      </p>
+                      {openLifting && (
+                        <div className="ds-field" style={{ marginTop: '10px', marginBottom: 0, maxWidth: '280px' }}>
+                          <label className="ds-label" htmlFor={`${formId}-lifting-days`}>
+                            Plazo de levantamiento (días hábiles)
+                          </label>
+                          <select
+                            id={`${formId}-lifting-days`}
+                            className="ds-select"
+                            value={liftingBusinessDays}
+                            disabled={isReadOnly || busy}
+                            onChange={(e) => setLiftingBusinessDays(Number(e.target.value))}
+                          >
+                            <option value={1}>1 día hábil</option>
+                            <option value={2}>2 días hábiles (recomendado)</option>
+                            <option value={3}>3 días hábiles (máximo legal)</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  ) : null
                 )}
 
                 <div className="ds-field" style={{ marginBottom: 0 }}>

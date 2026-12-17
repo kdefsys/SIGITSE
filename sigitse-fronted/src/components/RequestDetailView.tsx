@@ -1041,6 +1041,168 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </section>
               )}
 
+              {request.observationLifting && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Levantamiento de observaciones (Art. 23 · D.S. N.° 002-2018-PCM)
+                      </h2>
+                      <p className="ds-panel-subtitle">
+                        Plazo otorgado: {request.observationLifting.grantedBusinessDays} día(s) hábil(es) · Publicado:{' '}
+                        {formatDate(request.observationLifting.publishedAt)} · Vence:{' '}
+                        {formatDate(request.observationLifting.dueAt)}
+                      </p>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <span
+                        className={`ds-lozenge ${
+                          request.observationLifting.status === 'RESUELTO_CONFORME'
+                            ? 'ds-lozenge-success'
+                            : request.observationLifting.status === 'RESUELTO_CON_OBSERVACIONES' ||
+                                request.observationLifting.status === 'VENCIDO_CERRADO'
+                              ? 'ds-lozenge-danger'
+                              : request.observationLifting.status === 'EN_VERIFICACION' ||
+                                  request.observationLifting.status === 'PRESENTADO'
+                                ? 'ds-lozenge-info'
+                                : 'ds-lozenge-warning'
+                        }`}
+                      >
+                        {request.observationLifting.status.replaceAll('_', ' ')}
+                      </span>
+                      {request.observationLifting.verificationMode && (
+                        <span className="ds-lozenge ds-lozenge-neutral">
+                          Modalidad: {request.observationLifting.verificationMode}
+                        </span>
+                      )}
+                      {request.observationLifting.isLate && (
+                        <span className="ds-lozenge ds-lozenge-danger">Extemporáneo</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="ds-panel-body" style={{ display: 'grid', gap: 'var(--ds-space-200)' }}>
+                    {request.observationLifting.responseNote && (
+                      <div>
+                        <strong style={{ display: 'block', fontSize: 'var(--ds-text-body-sm)', marginBottom: '4px' }}>
+                          Descargo general del administrado
+                          {request.observationLifting.respondedAt &&
+                            ` (${formatDate(request.observationLifting.respondedAt)})`}
+                        </strong>
+                        <p style={{ fontSize: 'var(--ds-text-body)', whiteSpace: 'pre-wrap' }}>
+                          {request.observationLifting.responseNote}
+                        </p>
+                      </div>
+                    )}
+
+                    {(() => {
+                      const liftingDocs =
+                        request.observationLifting.documents &&
+                        request.observationLifting.documents.length > 0
+                          ? request.observationLifting.documents
+                          : (request.documents?.filter(
+                              (doc) => doc.documentType === 'LEVANTAMIENTO_OBSERVACIONES',
+                            ) ?? []);
+                      if (liftingDocs.length === 0) return null;
+                      return (
+                        <div>
+                          <strong style={{ display: 'block', fontSize: 'var(--ds-text-body-sm)', marginBottom: '6px' }}>
+                            Evidencia adjunta del administrado ({liftingDocs.length})
+                          </strong>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            {liftingDocs.map((doc) => {
+                              const key = `lifting-doc-${doc.id}`;
+                              return (
+                                <button
+                                  key={doc.id}
+                                  type="button"
+                                  className="ds-btn ds-btn-sm ds-btn-secondary"
+                                  disabled={downloadingTarget === key}
+                                  onClick={() =>
+                                    void downloadAttachment(
+                                      `/itse/${request.id}/documents/${doc.id}/download`,
+                                      doc.originalName,
+                                      key,
+                                      'No se pudo descargar el documento del levantamiento.',
+                                    )
+                                  }
+                                >
+                                  {downloadingTarget === key ? 'Descargando...' : doc.originalName}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
+                    {request.observationLifting.resolutionSummary && (
+                      <div>
+                        <strong style={{ display: 'block', fontSize: 'var(--ds-text-body-sm)', marginBottom: '4px' }}>
+                          Resultado de verificación del inspector
+                          {request.observationLifting.resolvedAt &&
+                            ` (${formatDate(request.observationLifting.resolvedAt)})`}
+                        </strong>
+                        <p style={{ fontSize: 'var(--ds-text-body)', whiteSpace: 'pre-wrap' }}>
+                          {request.observationLifting.resolutionSummary}
+                        </p>
+                      </div>
+                    )}
+
+                    {request.observationLifting.items.length > 0 && (
+                      <div className="ds-table-scroll">
+                        <table className="ds-table">
+                          <thead>
+                            <tr>
+                              <th>Ítem</th>
+                              <th>Observación original</th>
+                              <th>Descargo administrado</th>
+                              <th>Verificación</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {request.observationLifting.items.map((item) => (
+                              <tr key={item.id}>
+                                <td>
+                                  <span className="mono">[{item.itemCode}]</span> {item.itemLabel}
+                                </td>
+                                <td style={{ color: 'var(--ds-text-danger)' }}>{item.originalDetail}</td>
+                                <td>{item.applicantResponse || '—'}</td>
+                                <td>
+                                  <span
+                                    className={`ds-lozenge ${
+                                      item.outcome === 'CUMPLE'
+                                        ? 'ds-lozenge-success'
+                                        : item.outcome === 'NO_CUMPLE'
+                                          ? 'ds-lozenge-danger'
+                                          : 'ds-lozenge-neutral'
+                                    }`}
+                                  >
+                                    {item.outcome.replaceAll('_', ' ')}
+                                  </span>
+                                  {item.verificationNote && (
+                                    <p style={{ fontSize: 'var(--ds-text-label)', marginTop: '4px' }}>
+                                      {item.verificationNote}
+                                    </p>
+                                  )}
+                                  {item.evidenceSummary && (
+                                    <p style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}>
+                                      Evidencia: {item.evidenceSummary}
+                                    </p>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
               {(request.reviewObservation || (request.reviewCategories && request.reviewCategories.length > 0)) && (
                 <section className="ds-panel">
                   <div className="ds-panel-header">

@@ -9,6 +9,8 @@ export const STATUS_LABELS: Record<RequestStatus, string> = {
   [RequestStatus.DOCUMENTOS_SUBSANADOS]: 'Documentos subsanados',
   [RequestStatus.EN_REVISION]: 'En inspección',
   [RequestStatus.OBSERVADO]: 'Observado',
+  [RequestStatus.LEVANTAMIENTO_PRESENTADO]: 'Levantamiento presentado',
+  [RequestStatus.EN_VERIFICACION]: 'En verificación',
   [RequestStatus.APROBADO]: 'Aprobado',
   [RequestStatus.RECHAZADO]: 'Rechazado',
 };
@@ -50,6 +52,8 @@ const ACTIVE_DEADLINE_STATUSES = new Set<string>([
   RequestStatus.DOCUMENTOS_SUBSANADOS,
   RequestStatus.EN_REVISION,
   RequestStatus.OBSERVADO,
+  RequestStatus.LEVANTAMIENTO_PRESENTADO,
+  RequestStatus.EN_VERIFICACION,
 ]);
 
 /**
@@ -109,6 +113,38 @@ export function isDocumentRequirementOverdue(
   const req = request.documentRequirement;
   if (!req || req.status !== 'ABIERTO' || !req.dueAt) return false;
   return todayIso > req.dueAt.slice(0, 10);
+}
+
+export function isLiftingOverdue(
+  request: Pick<ItseRequest, 'observationLifting'>,
+  todayIso: string = limaTodayIso(),
+): boolean {
+  const lifting = request.observationLifting;
+  if (!lifting || !lifting.dueAt) return false;
+  if (lifting.isLate) return true;
+  if (lifting.status !== 'PENDIENTE' || lifting.respondedAt) return false;
+  return todayIso > lifting.dueAt.slice(0, 10);
+}
+
+export function isLiftingVerificationPendingVisit(
+  request: Pick<ItseRequest, 'status' | 'observationLifting' | 'activeVisit'>,
+): boolean {
+  if (request.status !== RequestStatus.EN_VERIFICACION) return false;
+  if (request.observationLifting?.verificationMode !== 'PRESENCIAL') return false;
+  const visit = request.activeVisit;
+  return !(
+    visit?.visitType === 'VERIFICACION_LEVANTAMIENTO' &&
+    (visit.status === 'PROGRAMADA' || visit.status === 'INICIADA')
+  );
+}
+
+function hasFreshPostLiftingReport(
+  request: Pick<ItseRequest, 'latestTechnicalReport' | 'observationLifting'>,
+): boolean {
+  if (!request.latestTechnicalReport) return false;
+  const resolvedAt = request.observationLifting?.resolvedAt;
+  if (!resolvedAt) return true;
+  return request.latestTechnicalReport.generatedAt >= resolvedAt;
 }
 
 export function getWorkflowProgress(status: RequestStatus): WorkflowProgress {
@@ -185,6 +221,26 @@ export function getWorkflowProgress(status: RequestStatus): WorkflowProgress {
         headline: 'Tu turno · Subsanar observaciones',
         guidance: 'Revisa los incumplimientos detectados, corrígelos y envía el descargo de subsanación.',
       };
+    case RequestStatus.LEVANTAMIENTO_PRESENTADO:
+      return {
+        step: 4,
+        actor: 'MUNICIPALIDAD',
+        actionRequired: false,
+        tone: 'wait',
+        headline: 'En trámite municipal · Levantamiento presentado',
+        guidance:
+          'Tu descargo fue recibido. El inspector definirá si la verificación será documental o mediante visita presencial.',
+      };
+    case RequestStatus.EN_VERIFICACION:
+      return {
+        step: 4,
+        actor: 'MUNICIPALIDAD',
+        actionRequired: false,
+        tone: 'wait',
+        headline: 'En trámite municipal · Verificación de levantamiento',
+        guidance:
+          'La municipalidad está comprobando la corrección de las observaciones antes de emitir el informe técnico y dictamen.',
+      };
     case RequestStatus.APROBADO:
       return {
         step: 5,
@@ -237,12 +293,19 @@ function matchesOperatorFilter(
     case 'LISTOS_DICTAMEN':
       return (
         request.status === RequestStatus.EN_REVISION &&
-        Boolean(request.latestTechnicalReport)
+        hasFreshPostLiftingReport(request)
       );
     case 'OBSERVADOS':
-      return request.status === RequestStatus.OBSERVADO;
+      return (
+        request.status === RequestStatus.OBSERVADO ||
+        request.status === RequestStatus.LEVANTAMIENTO_PRESENTADO ||
+        request.status === RequestStatus.EN_VERIFICACION
+      );
     case 'VENCIDOS':
-      return isRequestOverdue(request, todayIso);
+      return (
+        isRequestOverdue(request, todayIso) ||
+        isLiftingOverdue(request, todayIso)
+      );
   }
 }
 
@@ -272,12 +335,23 @@ export function computeOperatorFilterCounts(
     }
     if (
       request.status === RequestStatus.EN_REVISION &&
-      Boolean(request.latestTechnicalReport)
+      hasFreshPostLiftingReport(request)
     ) {
       counts.LISTOS_DICTAMEN += 1;
     }
-    if (request.status === RequestStatus.OBSERVADO) counts.OBSERVADOS += 1;
-    if (isRequestOverdue(request, todayIso)) counts.VENCIDOS += 1;
+    if (
+      request.status === RequestStatus.OBSERVADO ||
+      request.status === RequestStatus.LEVANTAMIENTO_PRESENTADO ||
+      request.status === RequestStatus.EN_VERIFICACION
+    ) {
+      counts.OBSERVADOS += 1;
+    }
+    if (
+      isRequestOverdue(request, todayIso) ||
+      isLiftingOverdue(request, todayIso)
+    ) {
+      counts.VENCIDOS += 1;
+    }
   }
 
   return counts;
@@ -319,6 +393,7 @@ function compareByDeadlineAndId(a: ItseRequest, b: ItseRequest): number {
 function getOperatorPriorityRank(request: ItseRequest, todayIso: string): number {
   if (
     isRequestOverdue(request, todayIso) ||
+    isLiftingOverdue(request, todayIso) ||
     (request.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
       isDocumentRequirementOverdue(request, todayIso))
   ) {
@@ -328,8 +403,9 @@ function getOperatorPriorityRank(request: ItseRequest, todayIso: string): number
     request.status === RequestStatus.POR_CLASIFICAR ||
     request.status === RequestStatus.DOCUMENTOS_SUBSANADOS ||
     request.status === RequestStatus.PENDIENTE ||
+    isLiftingVerificationPendingVisit(request) ||
     (request.status === RequestStatus.EN_REVISION &&
-      Boolean(request.latestTechnicalReport))
+      hasFreshPostLiftingReport(request))
   ) {
     return 1;
   }
@@ -368,6 +444,7 @@ export function filterOperatorRequests(
 
 export type InspectorFilterKey =
   | 'ALL'
+  | 'VERIFICAR_LEVANTAMIENTO'
   | 'POR_INSPECCIONAR'
   | 'INFORME_PENDIENTE'
   | 'CON_INFORME';
@@ -375,6 +452,7 @@ export type InspectorFilterKey =
 export type InspectorFilterCounts = Record<InspectorFilterKey, number>;
 
 export type InspectorStageKey =
+  | 'VERIFICAR_LEVANTAMIENTO'
   | 'POR_INSPECCIONAR'
   | 'INFORME_PENDIENTE'
   | 'CON_INFORME'
@@ -388,6 +466,38 @@ export interface InspectorStageInfo {
 }
 
 export function getInspectorStage(request: ItseRequest): InspectorStageInfo {
+  if (request.status === RequestStatus.LEVANTAMIENTO_PRESENTADO) {
+    return {
+      stage: 'VERIFICAR_LEVANTAMIENTO',
+      badgeLabel: 'Verificar levantamiento',
+      badgeTone: 'warning',
+      detailText: 'Descargos recibidos · Elegir modalidad',
+    };
+  }
+
+  if (request.status === RequestStatus.EN_VERIFICACION) {
+    if (isLiftingVerificationPendingVisit(request)) {
+      return {
+        stage: 'VERIFICAR_LEVANTAMIENTO',
+        badgeLabel: 'Visita de verificación pendiente',
+        badgeTone: 'info',
+        detailText: 'Verificación presencial · Esperando programación',
+      };
+    }
+
+    const modeLabel =
+      request.observationLifting?.verificationMode === 'PRESENCIAL'
+        ? 'Verificación presencial'
+        : 'Verificación documental';
+
+    return {
+      stage: 'VERIFICAR_LEVANTAMIENTO',
+      badgeLabel: 'En verificación',
+      badgeTone: 'warning',
+      detailText: modeLabel,
+    };
+  }
+
   if (request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt) {
     const draftCount = request.inspectionCatalog?.items?.length ?? 0;
     let detailText: string | null = null;
@@ -407,20 +517,31 @@ export function getInspectorStage(request: ItseRequest): InspectorStageInfo {
   if (
     request.status === RequestStatus.EN_REVISION &&
     Boolean(request.inspectionRespondedAt) &&
-    !request.latestTechnicalReport
+    !hasFreshPostLiftingReport(request)
   ) {
+    let detailText =
+      request.inspectionResult === 'CONFORME'
+        ? 'Acta: Conforme'
+        : 'Acta: Con observaciones';
+    if (request.observationLifting?.status === 'RESUELTO_CONFORME') {
+      detailText = 'Verificación: Conforme · Emitir informe';
+    } else if (
+      request.observationLifting?.status === 'RESUELTO_CON_OBSERVACIONES'
+    ) {
+      detailText = 'Verificación: Con observaciones · Emitir informe';
+    }
     return {
       stage: 'INFORME_PENDIENTE',
       badgeLabel: 'Informe pendiente',
       badgeTone: 'warning',
-      detailText:
-        request.inspectionResult === 'CONFORME'
-          ? 'Acta: Conforme'
-          : 'Acta: Con observaciones',
+      detailText,
     };
   }
 
-  if (request.status === RequestStatus.EN_REVISION && Boolean(request.latestTechnicalReport)) {
+  if (
+    request.status === RequestStatus.EN_REVISION &&
+    hasFreshPostLiftingReport(request)
+  ) {
     const actaText =
       request.inspectionResult === 'CONFORME'
         ? 'Acta: Conforme'
@@ -451,12 +572,14 @@ function matchesInspectorFilter(
   switch (filter) {
     case 'ALL':
       return true;
+    case 'VERIFICAR_LEVANTAMIENTO':
+      return stage === 'VERIFICAR_LEVANTAMIENTO';
     case 'POR_INSPECCIONAR':
       return stage === 'POR_INSPECCIONAR';
     case 'INFORME_PENDIENTE':
       return stage === 'INFORME_PENDIENTE';
     case 'CON_INFORME':
-      return Boolean(request.latestTechnicalReport);
+      return hasFreshPostLiftingReport(request);
   }
 }
 
@@ -466,6 +589,7 @@ export function computeInspectorFilterCounts(
   const list = Array.isArray(requests) ? requests : [];
   const counts: InspectorFilterCounts = {
     ALL: list.length,
+    VERIFICAR_LEVANTAMIENTO: 0,
     POR_INSPECCIONAR: 0,
     INFORME_PENDIENTE: 0,
     CON_INFORME: 0,
@@ -473,9 +597,10 @@ export function computeInspectorFilterCounts(
 
   for (const request of list) {
     const { stage } = getInspectorStage(request);
+    if (stage === 'VERIFICAR_LEVANTAMIENTO') counts.VERIFICAR_LEVANTAMIENTO += 1;
     if (stage === 'POR_INSPECCIONAR') counts.POR_INSPECCIONAR += 1;
     if (stage === 'INFORME_PENDIENTE') counts.INFORME_PENDIENTE += 1;
-    if (request.latestTechnicalReport) counts.CON_INFORME += 1;
+    if (hasFreshPostLiftingReport(request)) counts.CON_INFORME += 1;
   }
 
   return counts;
@@ -484,10 +609,11 @@ export function computeInspectorFilterCounts(
 function getInspectorPriorityRank(request: ItseRequest, todayIso: string): number {
   const { stage } = getInspectorStage(request);
   const overdue = isRequestOverdue(request, todayIso);
-  if (stage === 'POR_INSPECCIONAR') return overdue ? 0 : 1;
-  if (stage === 'INFORME_PENDIENTE') return overdue ? 2 : 3;
-  if (stage === 'CON_INFORME') return 4;
-  return 5;
+  if (stage === 'VERIFICAR_LEVANTAMIENTO') return overdue ? 0 : 1;
+  if (stage === 'POR_INSPECCIONAR') return overdue ? 2 : 3;
+  if (stage === 'INFORME_PENDIENTE') return overdue ? 4 : 5;
+  if (stage === 'CON_INFORME') return 6;
+  return 7;
 }
 
 export function filterAndSortInspectorRequests(

@@ -13,7 +13,7 @@ import {
   mapCatalogItemsToReviewCategories,
 } from '../inspection-catalog-67';
 import { RequestStatus, type ItseRequest, type TechnicalReportSummary } from '../types';
-import { STATUS_LABELS } from '../utils/request-workflow';
+import { formatShortDate, isLiftingOverdue, STATUS_LABELS } from '../utils/request-workflow';
 import { AlertCircleIcon, CheckIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
@@ -63,15 +63,36 @@ export const ReviewModal: React.FC<Props> = ({
   const [localReport, setLocalReport] = useState<TechnicalReportSummary | null>(
     () => request?.latestTechnicalReport ?? null,
   );
+  const lifting = request?.observationLifting ?? null;
+  const hasRelevantSafetyFailures = Boolean(
+    request?.inspectionCatalog?.items.some((item) => {
+      if (item.status !== 'NO_CUMPLE') return false;
+      const meta = getCatalogItemMeta(item.code);
+      return meta && meta.block !== 'OBSERVACIONES_MENORES';
+    }),
+  );
+  const canObserve =
+    request?.status === RequestStatus.EN_REVISION &&
+    !lifting &&
+    !hasRelevantSafetyFailures;
+  const reportIsFresh = Boolean(
+    localReport &&
+      (!lifting?.resolvedAt || localReport.generatedAt >= lifting.resolvedAt),
+  );
   const canApprove = Boolean(
     request?.inspectorId &&
       request?.inspectionRespondedAt &&
       request?.inspectionResult === 'CONFORME' &&
-      localReport,
+      reportIsFresh,
   );
   const [action, setAction] = useState<string>(
-    canApprove ? RequestStatus.APROBADO : RequestStatus.OBSERVADO,
+    canApprove
+      ? RequestStatus.APROBADO
+      : canObserve
+        ? RequestStatus.OBSERVADO
+        : RequestStatus.RECHAZADO,
   );
+  const [liftingBusinessDays, setLiftingBusinessDays] = useState<number>(2);
   const [generatingReport, setGeneratingReport] = useState(false);
   const [observationCategories, setObservationCategories] = useState<string[]>(() => {
     const legacy =
@@ -140,6 +161,7 @@ export const ReviewModal: React.FC<Props> = ({
         action,
         observation: action !== RequestStatus.APROBADO ? observation : undefined,
         observationCategories: action !== RequestStatus.APROBADO ? observationCategories : undefined,
+        ...(action === RequestStatus.OBSERVADO ? { liftingBusinessDays } : {}),
       });
 
       await onSuccess();
@@ -336,7 +358,7 @@ export const ReviewModal: React.FC<Props> = ({
               flexWrap: 'wrap',
             }}
           >
-            {localReport ? (
+            {reportIsFresh && localReport ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: 'var(--ds-text-body-sm)' }}>
                 <CheckIcon size={15} />
                 <span>
@@ -347,7 +369,9 @@ export const ReviewModal: React.FC<Props> = ({
             ) : (
               <>
                 <span style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-warning)' }}>
-                  Genera el informe técnico y panel fotográfico antes de aprobar el expediente.
+                  {localReport
+                    ? 'El levantamiento fue resuelto: genera el informe técnico actualizado (v2) antes de aprobar.'
+                    : 'Genera el informe técnico y panel fotográfico antes de aprobar el expediente.'}
                 </span>
                 <button
                   type="button"
@@ -385,6 +409,19 @@ export const ReviewModal: React.FC<Props> = ({
         </div>
       )}
 
+      {lifting &&
+        request.status === RequestStatus.OBSERVADO &&
+        (lifting.isLate || isLiftingOverdue(request)) && (
+          <div className="ds-banner ds-banner-danger" role="status">
+            <AlertCircleIcon size={16} className="ds-banner-icon" />
+            <span>
+              {lifting.isLate
+                ? `El administrado presentó el levantamiento fuera de plazo (vencía ${formatShortDate(lifting.dueAt)}). Corresponde emitir denegatoria motivada (Rechazar).`
+                : `El plazo único de levantamiento (${lifting.grantedBusinessDays} d.h.) venció el ${formatShortDate(lifting.dueAt)} sin descargo oportuno. Corresponde evaluar denegatoria motivada (Rechazar).`}
+            </span>
+          </div>
+        )}
+
       {error && (
         <div className="ds-banner ds-banner-danger" role="alert">
           <AlertCircleIcon size={16} className="ds-banner-icon" />
@@ -404,12 +441,21 @@ export const ReviewModal: React.FC<Props> = ({
             onChange={(e) => setAction(e.target.value)}
           >
             {canApprove && <option value={RequestStatus.APROBADO}>Aprobar y emitir certificado ITSE</option>}
-            <option value={RequestStatus.OBSERVADO}>Observar (requiere subsanación)</option>
+            {canObserve && <option value={RequestStatus.OBSERVADO}>Observar (oportunidad única de levantamiento)</option>}
             <option value={RequestStatus.RECHAZADO}>Rechazar solicitud (conclusión desfavorable)</option>
           </select>
+          {!canObserve && (
+            <span className="ds-helper">
+              {hasRelevantSafetyFailures
+                ? 'No corresponde observar: existen incumplimientos relevantes en riesgo (K01–K51) sin posibilidad de levantamiento.'
+                : lifting
+                  ? 'No corresponde abrir otra observación: este expediente ya agotó la oportunidad única de levantamiento (Art. 23).'
+                  : 'La apertura de levantamiento requiere haber concluido la etapa de inspección.'}
+            </span>
+          )}
           {request.inspectionRespondedAt && request.inspectionResult === 'CON_OBSERVACIONES' && (
             <span className="ds-helper">
-              El acta registra observaciones: no es posible aprobar sin levantamiento previo.
+              El acta registra observaciones: no es posible aprobar sin levantamiento previo conforme.
             </span>
           )}
           {action === RequestStatus.APROBADO && canApprove && (
@@ -418,6 +464,27 @@ export const ReviewModal: React.FC<Props> = ({
             </span>
           )}
         </div>
+
+        {action === RequestStatus.OBSERVADO && canObserve && (
+          <div className="ds-field">
+            <label htmlFor="review-lifting-days" className="ds-label">
+              Plazo de levantamiento de observaciones (Art. 23)
+            </label>
+            <select
+              id="review-lifting-days"
+              className="ds-select"
+              value={liftingBusinessDays}
+              onChange={(e) => setLiftingBusinessDays(Number(e.target.value))}
+            >
+              <option value={1}>1 día hábil</option>
+              <option value={2}>2 días hábiles (recomendado)</option>
+              <option value={3}>3 días hábiles (máximo legal)</option>
+            </select>
+            <span className="ds-helper">
+              El administrado tendrá una única oportunidad para subsanar observaciones menores (K52–K67).
+            </span>
+          </div>
+        )}
 
         {action !== RequestStatus.APROBADO && (
           <>

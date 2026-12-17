@@ -11,6 +11,8 @@ const STATUS_TONE: Record<RequestStatus, string> = {
   [RequestStatus.DOCUMENTOS_SUBSANADOS]: 'ds-lozenge-info',
   [RequestStatus.EN_REVISION]: 'ds-lozenge-info',
   [RequestStatus.OBSERVADO]: 'ds-lozenge-warning',
+  [RequestStatus.LEVANTAMIENTO_PRESENTADO]: 'ds-lozenge-info',
+  [RequestStatus.EN_VERIFICACION]: 'ds-lozenge-info',
   [RequestStatus.APROBADO]: 'ds-lozenge-success',
   [RequestStatus.RECHAZADO]: 'ds-lozenge-danger',
 };
