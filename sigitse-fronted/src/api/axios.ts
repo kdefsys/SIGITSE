@@ -1,7 +1,9 @@
 import axios from 'axios';
 import {
   AUTH_EXPIRED_EVENT,
+  clearLegacyLocalSession,
   clearStoredSession,
+  getSessionStorage,
   TOKEN_STORAGE_KEY,
 } from '../context/auth-storage';
 
@@ -37,7 +39,7 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  const token = getSessionStorage().getItem(TOKEN_STORAGE_KEY);
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -53,7 +55,8 @@ api.interceptors.response.use(
       const isAuthEndpoint =
         requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
       if (!isAuthEndpoint) {
-        clearStoredSession(localStorage);
+        clearStoredSession(getSessionStorage());
+        clearLegacyLocalSession();
         window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
       }
     }

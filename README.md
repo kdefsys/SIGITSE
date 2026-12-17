@@ -29,7 +29,7 @@ npm run dev
 
 Portal: http://localhost:5173. API: http://localhost:3000.
 
-En producción, configura `VITE_API_BASE_URL` al compilar el frontend con la URL HTTPS de la API y `FRONTEND_ORIGIN` en el backend con el origen HTTPS exacto del portal. En desarrollo local, ambos mantienen sus valores `localhost` predeterminados. La terminación TLS debe configurarse en el proxy o plataforma de despliegue.
+En producción, configura `VITE_API_BASE_URL` al compilar el frontend con la URL HTTPS de la API y `FRONTEND_ORIGIN` en el backend con el origen HTTPS exacto del portal (opcionalmente `PORT`, por defecto `3000`, y `JWT_EXPIRES_IN`, por defecto `8h`). En desarrollo local, ambos mantienen sus valores `localhost` predeterminados. La terminación TLS debe configurarse en el proxy o plataforma de despliegue.
 
 El registro exige contraseñas de al menos 12 caracteres y limita el tamaño compatible con bcrypt. Los endpoints de registro e inicio de sesión aceptan hasta 5 solicitudes por minuto y dirección IP; el límite usa almacenamiento en memoria del proceso, por lo que un despliegue con varias instancias debe configurarse con almacenamiento compartido. Si la API está detrás de un proxy, configura la confianza solo para ese proxy para que la IP del cliente no sea compartida ni falsificable mediante encabezados.
 

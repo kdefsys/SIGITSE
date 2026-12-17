@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Role } from '../types';
 import {
+  clearLegacyLocalSession,
   clearStoredSession,
   readStoredSession,
   TOKEN_STORAGE_KEY,
@@ -64,7 +65,7 @@ describe('auth-storage', () => {
     expect(missingUser.dump()).toEqual({});
   });
 
-  it('ignores storage exceptions gracefully in clearStoredSession', () => {
+  it('ignores storage exceptions gracefully in clearStoredSession and clearLegacyLocalSession', () => {
     expect(() =>
       clearStoredSession({
         removeItem: () => {
@@ -72,5 +73,25 @@ describe('auth-storage', () => {
         },
       }),
     ).not.toThrow();
+
+    const removedKeys: string[] = [];
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        localStorage: {
+          removeItem: (key: string) => removedKeys.push(key),
+        },
+      },
+    });
+    try {
+      clearLegacyLocalSession();
+      expect(removedKeys).toEqual([TOKEN_STORAGE_KEY, USER_STORAGE_KEY]);
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: originalWindow,
+      });
+    }
   });
 });

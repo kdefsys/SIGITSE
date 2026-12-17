@@ -1,5 +1,9 @@
 import React from 'react';
-import { clearStoredSession } from '../../context/auth-storage';
+import {
+  clearLegacyLocalSession,
+  clearStoredSession,
+  getSessionStorage,
+} from '../../context/auth-storage';
 import { AlertCircleIcon } from './Icons';
 
 interface AppErrorBoundaryProps {
@@ -37,7 +41,8 @@ export class AppErrorBoundary extends React.Component<
   };
 
   private handleResetSession = (): void => {
-    clearStoredSession(localStorage);
+    clearStoredSession(getSessionStorage());
+    clearLegacyLocalSession();
     window.location.reload();
   };
 

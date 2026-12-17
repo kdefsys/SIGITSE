@@ -33,6 +33,19 @@ export function clearStoredSession(storage: Pick<Storage, 'removeItem'>): void {
   }
 }
 
+export function getSessionStorage(): Storage {
+  return window.sessionStorage;
+}
+
+export function clearLegacyLocalSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    clearStoredSession(window.localStorage);
+  } catch {
+    // ignore storage access errors
+  }
+}
+
 export function readStoredSession(
   storage: StorageReader,
 ): { token: string | null; user: User | null } {
