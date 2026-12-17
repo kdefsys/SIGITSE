@@ -29,6 +29,8 @@ npm run dev
 
 Portal: http://localhost:5173. API: http://localhost:3000.
 
+En producción, configura `VITE_API_BASE_URL` al compilar el frontend con la URL HTTPS de la API y `FRONTEND_ORIGIN` en el backend con el origen HTTPS exacto del portal. En desarrollo local, ambos mantienen sus valores `localhost` predeterminados. La terminación TLS debe configurarse en el proxy o plataforma de despliegue.
+
 ## API REST
 
 La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consultarlos o modificarlos. Las rutas protegidas requieren el encabezado `Authorization: Bearer <token>` obtenido en `/auth/login`.
