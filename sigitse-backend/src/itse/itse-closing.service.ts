@@ -77,6 +77,9 @@ export class ItseClosingService {
         user: { select: { id: true, name: true, email: true } },
         inspector: { select: { id: true, name: true, email: true } },
         visits: { select: { id: true, status: true } },
+        observationLifting: {
+          include: { items: { orderBy: { id: 'asc' } } },
+        },
         inspectionPhotos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
         technicalReports: {
           orderBy: { version: 'desc' },
@@ -125,6 +128,34 @@ export class ItseClosingService {
         }>)
       : [];
 
+    const observationLiftingSnapshot = request.observationLifting
+      ? {
+          status: request.observationLifting.status,
+          grantedBusinessDays: request.observationLifting.grantedBusinessDays,
+          dueAt: request.observationLifting.dueAt.toISOString(),
+          respondedAt: request.observationLifting.respondedAt
+            ? request.observationLifting.respondedAt.toISOString()
+            : null,
+          isLate: request.observationLifting.isLate,
+          responseNote: request.observationLifting.responseNote,
+          verificationMode: request.observationLifting.verificationMode,
+          resolutionSummary: request.observationLifting.resolutionSummary,
+          resolvedAt: request.observationLifting.resolvedAt
+            ? request.observationLifting.resolvedAt.toISOString()
+            : null,
+          items: request.observationLifting.items.map((item) => ({
+            itemCode: item.itemCode,
+            itemLabel: item.itemLabel,
+            originalDetail: item.originalDetail,
+            applicantResponse: item.applicantResponse,
+            outcome: item.outcome,
+            verificationNote: item.verificationNote,
+            evidenceSummary: item.evidenceSummary,
+            verifiedAt: item.verifiedAt ? item.verifiedAt.toISOString() : null,
+          })),
+        }
+      : null;
+
     // Compute canonical hash over content-bearing fields (excluding volatile timestamp/version)
     const contentDigest = computeSnapshotHash({
       requestId: request.id,
@@ -133,6 +164,7 @@ export class ItseClosingService {
       observation: request.inspectionObservation,
       catalogInspection: request.inspectionCatalogDraft ?? null,
       legacyChecklist,
+      observationLifting: observationLiftingSnapshot,
       photos: request.inspectionPhotos.map((p) => ({
         id: p.id,
         itemCode: p.itemCode,
@@ -171,6 +203,7 @@ export class ItseClosingService {
         (request.inspectionCatalogDraft as InspectionCatalogDraftPayload | null) ??
         null,
       legacyChecklist,
+      observationLifting: observationLiftingSnapshot,
       photos: request.inspectionPhotos,
     });
 

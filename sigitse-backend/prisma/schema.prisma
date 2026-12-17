@@ -16,6 +16,8 @@ enum RequestStatus {
   DOCUMENTOS_SUBSANADOS
   EN_REVISION
   OBSERVADO
+  LEVANTAMIENTO_PRESENTADO
+  EN_VERIFICACION
   APROBADO
   RECHAZADO
 }
@@ -35,7 +37,28 @@ enum InspectionResult {
 enum DocumentType {
   DECLARACION_JURADA
   SUBSANACION_DOCUMENTAL
+  LEVANTAMIENTO_OBSERVACIONES
   OTRO
+}
+
+enum ObservationLiftingStatus {
+  PENDIENTE
+  PRESENTADO
+  EN_VERIFICACION
+  RESUELTO_CONFORME
+  RESUELTO_CON_OBSERVACIONES
+  VENCIDO_CERRADO
+}
+
+enum LiftingVerificationMode {
+  DOCUMENTAL
+  PRESENCIAL
+}
+
+enum LiftingItemOutcome {
+  PENDIENTE
+  CUMPLE
+  NO_CUMPLE
 }
 
 enum DocumentRequirementStatus {
@@ -141,6 +164,11 @@ model User {
   inspectionPhotos         InspectionPhoto[]     @relation("InspectionPhotoAuthor")
   generatedTechnicalReports TechnicalReport[]    @relation("TechnicalReportAuthor")
   issuedConclusionDocuments ConclusionDocument[] @relation("ConclusionIssuer")
+  createdObservationLiftings ObservationLifting[] @relation("ObservationLiftingCreator")
+  respondedObservationLiftings ObservationLifting[] @relation("ObservationLiftingResponder")
+  startedLiftingVerifications ObservationLifting[] @relation("ObservationLiftingVerifierStart")
+  resolvedObservationLiftings ObservationLifting[] @relation("ObservationLiftingResolver")
+  verifiedLiftingItems        ObservationLiftingItem[] @relation("LiftingItemVerifier")
 
   @@unique([documentType, documentNumber])
 }
@@ -198,6 +226,7 @@ model ItseRequest {
   subsanationNote              String?
   subsanationSubmittedAt       DateTime?
   documentRequirement          DocumentRequirement?
+  observationLifting           ObservationLifting?
   visits                       InspectionVisit[]
   inspectionPhotos             InspectionPhoto[]
   technicalReports             TechnicalReport[]
@@ -223,6 +252,8 @@ model Document {
   itseRequest           ItseRequest          @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
   documentRequirementId Int?
   documentRequirement   DocumentRequirement? @relation(fields: [documentRequirementId], references: [id], onDelete: SetNull)
+  observationLiftingId  Int?
+  observationLifting    ObservationLifting?  @relation(fields: [observationLiftingId], references: [id], onDelete: SetNull)
   createdAt             DateTime             @default(now())
 }
 
@@ -417,4 +448,57 @@ model ItseCertificate {
   expiresAt            DateTime           @db.Date
   renewalReferenceDate DateTime           @db.Date
   snapshot             Json
+}
+
+model ObservationLifting {
+  id                      Int                        @id @default(autoincrement())
+  itseRequestId           Int                        @unique
+  itseRequest             ItseRequest                @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  status                  ObservationLiftingStatus   @default(PENDIENTE)
+  grantedBusinessDays     Int                        @default(3)
+  publishedAt             DateTime                   @default(now())
+  dueAt                   DateTime                   @db.Date
+  createdById             Int?
+  createdBy               User?                      @relation("ObservationLiftingCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  originVisitId           Int?
+  responseNote            String?
+  respondedAt             DateTime?
+  respondedById           Int?
+  respondedBy             User?                      @relation("ObservationLiftingResponder", fields: [respondedById], references: [id], onDelete: SetNull)
+  isLate                  Boolean                    @default(false)
+  verificationMode        LiftingVerificationMode?
+  verificationStartedAt   DateTime?
+  verificationStartedById Int?
+  verificationStartedBy   User?                      @relation("ObservationLiftingVerifierStart", fields: [verificationStartedById], references: [id], onDelete: SetNull)
+  verificationVisitId     Int?
+  resolutionSummary       String?
+  resolvedAt              DateTime?
+  resolvedById            Int?
+  resolvedBy              User?                      @relation("ObservationLiftingResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  items                   ObservationLiftingItem[]
+  documents               Document[]
+  createdAt               DateTime                   @default(now())
+  updatedAt               DateTime                   @updatedAt
+}
+
+model ObservationLiftingItem {
+  id                   Int                      @id @default(autoincrement())
+  observationLiftingId Int
+  observationLifting   ObservationLifting       @relation(fields: [observationLiftingId], references: [id], onDelete: Cascade)
+  itemCode             String                   @db.VarChar(16)
+  itemLabel            String
+  originalDetail       String
+  applicantResponse    String?
+  outcome              LiftingItemOutcome       @default(PENDIENTE)
+  verificationNote     String?
+  verificationMode     LiftingVerificationMode?
+  evidenceSummary      String?
+  verifiedAt           DateTime?
+  verifiedById         Int?
+  verifiedBy           User?                    @relation("LiftingItemVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+
+  @@unique([observationLiftingId, itemCode])
+  @@index([observationLiftingId, id])
 }

@@ -83,6 +83,24 @@ describe('itse-state-machine', () => {
     expect(
       canTransitionStatus(RequestStatus.OBSERVADO, RequestStatus.EN_REVISION),
     ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.OBSERVADO,
+        RequestStatus.LEVANTAMIENTO_PRESENTADO,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.LEVANTAMIENTO_PRESENTADO,
+        RequestStatus.EN_VERIFICACION,
+      ),
+    ).toBe(true);
+    expect(
+      canTransitionStatus(
+        RequestStatus.EN_VERIFICACION,
+        RequestStatus.EN_REVISION,
+      ),
+    ).toBe(true);
   });
 
   it('rejects illegal jumps and transitions out of terminal states', () => {

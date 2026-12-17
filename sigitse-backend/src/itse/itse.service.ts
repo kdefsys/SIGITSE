@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DocumentType,
@@ -24,10 +25,13 @@ import {
 } from './dto/itse-request-response.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
+import { ResolveObservationLiftingDto } from './dto/resolve-observation-lifting.dto';
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
+import { RespondObservationLiftingDto } from './dto/respond-observation-lifting.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
+import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import {
@@ -39,6 +43,7 @@ import { ItseClosingService } from './itse-closing.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItseInspectionService } from './itse-inspection.service';
+import { ItseLiftingService } from './itse-lifting.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { assertStatusTransition } from './itse-state-machine';
 import { ItseVisitsService } from './itse-visits.service';
@@ -66,6 +71,7 @@ export class ItseService {
     private readonly visitsService: ItseVisitsService,
     private readonly workflowService: ItseWorkflowService,
     private readonly closingService: ItseClosingService,
+    @Optional() private readonly liftingService?: ItseLiftingService,
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
@@ -861,6 +867,67 @@ export class ItseService {
 
   getCertificateForDownload(id: number, userId: number, role: Role) {
     return this.closingService.downloadCertificatePdf(id, userId, role);
+  }
+
+  uploadLiftingEvidence(
+    requestId: number,
+    file: Express.Multer.File,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.liftingService) {
+      throw new ConflictException(
+        'El servicio de levantamiento de observaciones no está disponible.',
+      );
+    }
+    return this.liftingService.uploadEvidence(requestId, file, userId, role);
+  }
+
+  respondObservationLifting(
+    requestId: number,
+    dto: RespondObservationLiftingDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.liftingService) {
+      throw new ConflictException(
+        'El servicio de levantamiento de observaciones no está disponible.',
+      );
+    }
+    return this.liftingService.respondLifting(requestId, dto, userId, role);
+  }
+
+  selectLiftingVerificationMode(
+    requestId: number,
+    dto: SelectLiftingVerificationModeDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.liftingService) {
+      throw new ConflictException(
+        'El servicio de levantamiento de observaciones no está disponible.',
+      );
+    }
+    return this.liftingService.selectVerificationMode(
+      requestId,
+      dto,
+      userId,
+      role,
+    );
+  }
+
+  resolveObservationLifting(
+    requestId: number,
+    dto: ResolveObservationLiftingDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.liftingService) {
+      throw new ConflictException(
+        'El servicio de levantamiento de observaciones no está disponible.',
+      );
+    }
+    return this.liftingService.resolveLifting(requestId, dto, userId, role);
   }
 
   private async getApplicantProfile(userId: number) {

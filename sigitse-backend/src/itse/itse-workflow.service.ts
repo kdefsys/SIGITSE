@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -8,6 +9,7 @@ import {
 import {
   ConclusionRoute,
   ItseProcedureCode,
+  ObservationLiftingStatus,
   Prisma,
   RequestStatus,
   RiskLevel,
@@ -29,7 +31,10 @@ import {
   validateInspectionChecklist,
   validateReviewCategories,
 } from './inspection-checklist';
-import { validateInspectionCatalogFinal } from './inspection-catalog';
+import {
+  InspectionCatalogDraftPayload,
+  validateInspectionCatalogFinal,
+} from './inspection-catalog';
 import {
   asJsonField,
   buildRequestAccessWhere,
@@ -41,7 +46,12 @@ import {
   isTerminalStatus,
 } from './itse-state-machine';
 import { ItseClosingService } from './itse-closing.service';
+import { ItseLiftingService } from './itse-lifting.service';
 import { ItseVisitsService } from './itse-visits.service';
+import {
+  extractLiftableCatalogObservations,
+  LiftableObservationSeed,
+} from './observation-lifting';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { getProcedureFee } from './payment-catalog';
@@ -59,6 +69,7 @@ export class ItseWorkflowService {
     private readonly requestStatusSubject: ItseRequestStatusSubject,
     private readonly visitsService: ItseVisitsService,
     @Optional() private readonly closingService?: ItseClosingService,
+    @Optional() private readonly liftingService?: ItseLiftingService,
   ) {}
 
   async classifyRisk(
@@ -176,7 +187,19 @@ export class ItseWorkflowService {
     }
     const request = await this.prisma.itseRequest.findFirst({
       where: buildRequestAccessWhere(id, userId, role),
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        observationLifting: { select: { id: true } },
+        visits: {
+          where: {
+            status: { in: [VisitStatus.PROGRAMADA, VisitStatus.INICIADA] },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
     if (!request) {
       throw new NotFoundException('Solicitud no encontrada.');
@@ -214,6 +237,45 @@ export class ItseWorkflowService {
       );
     }
 
+    let liftableItems: LiftableObservationSeed[] = [];
+    if (dto.openLifting) {
+      if (!this.liftingService) {
+        throw new ConflictException(
+          'El servicio de levantamiento de observaciones no está disponible.',
+        );
+      }
+      if (request.observationLifting) {
+        throw new ConflictException(
+          'El expediente ya agotó su única oportunidad de levantamiento de observaciones.',
+        );
+      }
+      if (dto.result !== InspectionResult.CON_OBSERVACIONES) {
+        throw new BadRequestException(
+          'Solo puede habilitarse levantamiento de observaciones cuando el resultado técnico es con observaciones.',
+        );
+      }
+      if (!validatedCatalog) {
+        throw new BadRequestException(
+          'Completa el catálogo CAT-ITSE-POST-2018 para determinar las observaciones subsanables.',
+        );
+      }
+      const analysis = extractLiftableCatalogObservations(
+        validatedCatalog.payload,
+      );
+      if (analysis.hasRelevantFailures) {
+        throw new BadRequestException(
+          'No procede plazo de levantamiento cuando existen incumplimientos de condiciones relevantes de riesgo (K01–K51).',
+        );
+      }
+      if (analysis.minorFailures.length === 0) {
+        throw new BadRequestException(
+          'Marca al menos una observación menor no relevante (K52–K67) como No cumple para habilitar el levantamiento.',
+        );
+      }
+      liftableItems = analysis.minorFailures;
+      assertStatusTransition(RequestStatus.EN_REVISION, RequestStatus.OBSERVADO);
+    }
+
     const checklistSummary =
       validatedCatalog?.summary ??
       (validatedChecklist
@@ -224,6 +286,7 @@ export class ItseWorkflowService {
       const updated = await transaction.itseRequest.update({
         where: { id },
         data: {
+          ...(dto.openLifting ? { status: RequestStatus.OBSERVADO } : {}),
           inspectionResult: dto.result,
           inspectionObservation: observation,
           inspectionRespondedAt: new Date(),
@@ -254,7 +317,11 @@ export class ItseWorkflowService {
             itseRequestId: id,
             status: { in: [VisitStatus.PROGRAMADA, VisitStatus.INICIADA] },
           },
-          data: { status: VisitStatus.FINALIZADA },
+          data: {
+            status: dto.openLifting
+              ? VisitStatus.SUSPENDIDA
+              : VisitStatus.FINALIZADA,
+          },
         });
       }
       await this.requestStatusSubject.notify({
@@ -270,6 +337,16 @@ export class ItseWorkflowService {
           .filter(Boolean)
           .join(' '),
       });
+      if (dto.openLifting && this.liftingService) {
+        await this.liftingService.openLiftingInTx(transaction, {
+          requestId: id,
+          actorId: userId,
+          originVisitId: request.visits?.[0]?.id ?? null,
+          businessDays: dto.liftingBusinessDays,
+          items: liftableItems,
+          summaryText: observation,
+        });
+      }
       return updated;
     });
   }
@@ -292,6 +369,22 @@ export class ItseWorkflowService {
         inspectorId: true,
         inspectionRespondedAt: true,
         inspectionResult: true,
+        inspectionCatalogDraft: true,
+        observationLifting: { select: { id: true, status: true } },
+        visits: {
+          where: {
+            status: {
+              in: [
+                VisitStatus.FINALIZADA,
+                VisitStatus.SUSPENDIDA,
+                VisitStatus.INICIADA,
+              ],
+            },
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { id: true },
+        },
         technicalReports: {
           orderBy: { version: 'desc' },
           take: 1,
@@ -357,6 +450,41 @@ export class ItseWorkflowService {
         ? `Categorías: ${normalizedCategories.map(getInspectionCategoryLabel).join(', ')}.`
         : null;
 
+    let observationLiftingSeeds: LiftableObservationSeed[] = [];
+    if (reviewDto.action === ReviewAction.OBSERVAR) {
+      if (currentRequest.observationLifting) {
+        throw new ConflictException(
+          'El expediente ya agotó su única oportunidad de levantamiento de observaciones.',
+        );
+      }
+      const catalogDraft =
+        (currentRequest.inspectionCatalogDraft as InspectionCatalogDraftPayload | null) ??
+        null;
+      const catalogAnalysis = extractLiftableCatalogObservations(catalogDraft);
+      if (catalogAnalysis.hasRelevantFailures) {
+        throw new BadRequestException(
+          'No corresponde plazo de levantamiento cuando existen incumplimientos relevantes (K01–K51); emite el cierre desfavorable correspondiente.',
+        );
+      }
+      if (catalogAnalysis.minorFailures.length > 0) {
+        observationLiftingSeeds = catalogAnalysis.minorFailures;
+      } else if (normalizedCategories.length > 0) {
+        observationLiftingSeeds = normalizedCategories.map((code) => ({
+          itemCode: code,
+          itemLabel: getInspectionCategoryLabel(code),
+          originalDetail: observation!,
+        }));
+      } else if (observation) {
+        observationLiftingSeeds = [
+          {
+            itemCode: 'OBS-GEN',
+            itemLabel: 'Observación general de dictamen',
+            originalDetail: observation,
+          },
+        ];
+      }
+    }
+
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.update({
         where: buildRequestAccessWhere(id, userId, role),
@@ -387,6 +515,38 @@ export class ItseWorkflowService {
         fromStatus: currentRequest.status,
         toStatus: request.status,
       });
+      if (
+        reviewDto.action === ReviewAction.OBSERVAR &&
+        this.liftingService &&
+        currentRequest.status === RequestStatus.EN_REVISION &&
+        currentRequest.inspectionRespondedAt &&
+        observationLiftingSeeds.length > 0
+      ) {
+        await this.liftingService.openLiftingInTx(transaction, {
+          requestId: id,
+          actorId: userId,
+          originVisitId: currentRequest.visits?.[0]?.id ?? null,
+          businessDays: reviewDto.liftingBusinessDays,
+          items: observationLiftingSeeds,
+          summaryText: observation,
+        });
+      }
+      if (
+        reviewDto.action === ReviewAction.RECHAZAR &&
+        currentRequest.observationLifting?.status ===
+          ObservationLiftingStatus.PENDIENTE
+      ) {
+        await transaction.observationLifting.update({
+          where: { id: currentRequest.observationLifting.id },
+          data: {
+            status: ObservationLiftingStatus.VENCIDO_CERRADO,
+            resolutionSummary:
+              observation ?? 'Cierre desfavorable sin subsanación en plazo.',
+            resolvedAt: new Date(),
+            resolvedById: userId,
+          },
+        });
+      }
       if (
         this.closingService &&
         (nextStatus === RequestStatus.APROBADO ||
@@ -438,10 +598,22 @@ export class ItseWorkflowService {
     }
     const currentRequest = await this.prisma.itseRequest.findFirst({
       where: buildRequestAccessWhere(id, userId, role),
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        observationLifting: { select: { id: true } },
+      },
     });
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (currentRequest.observationLifting && this.liftingService) {
+      return this.liftingService.respondLifting(
+        id,
+        { responseNote: dto.note },
+        userId,
+        role,
+      );
     }
     assertStatusTransition(
       currentRequest.status,

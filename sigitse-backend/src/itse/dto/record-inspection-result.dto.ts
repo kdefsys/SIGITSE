@@ -1,13 +1,17 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 import { INSPECTION_CATEGORY_CODES } from '../inspection-checklist';
@@ -50,4 +54,15 @@ export class RecordInspectionResultDto {
   @IsOptional()
   @IsObject()
   catalogInspection?: Record<string, unknown>;
+
+  @IsOptional()
+  @IsBoolean()
+  openLifting?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3)
+  liftingBusinessDays?: number;
 }

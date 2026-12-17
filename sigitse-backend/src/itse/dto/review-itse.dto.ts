@@ -1,13 +1,16 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayUnique,
   IsArray,
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
+  Min,
   ValidateIf,
 } from 'class-validator';
 import { INSPECTION_CATEGORY_CODES } from '../inspection-checklist';
@@ -39,4 +42,11 @@ export class ReviewItseDto {
   @ArrayUnique()
   @IsIn(INSPECTION_CATEGORY_CODES, { each: true })
   observationCategories?: string[];
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(3)
+  liftingBusinessDays?: number;
 }
