@@ -179,7 +179,25 @@ describe('Operator filtering and counts', () => {
       title: 'Restaurante Mar Azul',
       status: RequestStatus.EN_REVISION,
       inspectionRespondedAt: '2026-12-15T14:00:00.000Z',
+      latestTechnicalReport: {
+        id: 20,
+        version: 1,
+        reportNumber: 'IT-2026-000003-v1',
+        result: 'CONFORME',
+        sha256: 'hash3',
+        photoCount: 1,
+        generatedAt: '2026-12-15T15:00:00.000Z',
+      },
       dueAt: '2026-12-22',
+    }),
+    makeRequest({
+      id: 6,
+      expedienteNumber: 'EXP-2026-000006',
+      title: 'Ferretería Norte',
+      status: RequestStatus.EN_REVISION,
+      inspectionRespondedAt: '2026-12-15T16:00:00.000Z',
+      latestTechnicalReport: null,
+      dueAt: '2026-12-25',
     }),
     makeRequest({
       id: 4,
@@ -197,7 +215,7 @@ describe('Operator filtering and counts', () => {
 
   it('computes accurate counts for all operator inbox buckets', () => {
     expect(computeOperatorFilterCounts(sample, '2026-12-16')).toEqual({
-      ALL: 5,
+      ALL: 6,
       POR_CLASIFICAR: 1,
       POR_ASIGNAR: 1,
       DOC_REVIEW: 0,
@@ -245,7 +263,10 @@ describe('Operator filtering and counts', () => {
     });
   });
 
-  it('filters by bucket and searches case-insensitively by id, title, business, applicant, and RUC', () => {
+  it('filters by bucket, sorts by operational priority, and searches case-insensitively', () => {
+    expect(filterOperatorRequests(sample, 'ALL', '', '2026-12-16').map((r) => r.id)).toEqual([
+      2, 4, 3, 1, 6, 5,
+    ]);
     expect(filterOperatorRequests(sample, 'POR_CLASIFICAR', '', '2026-12-16').map((r) => r.id)).toEqual([1]);
     expect(filterOperatorRequests(sample, 'POR_ASIGNAR', '', '2026-12-16').map((r) => r.id)).toEqual([2]);
     expect(filterOperatorRequests(sample, 'LISTOS_DICTAMEN', '', '2026-12-16').map((r) => r.id)).toEqual([3]);
@@ -254,7 +275,7 @@ describe('Operator filtering and counts', () => {
     expect(filterOperatorRequests(sample, 'ALL', '#3', '2026-12-16').map((r) => r.id)).toEqual([3]);
     expect(filterOperatorRequests(sample, 'ALL', 'EXP-2026-000003', '2026-12-16').map((r) => r.id)).toEqual([3]);
     expect(filterOperatorRequests(sample, 'ALL', '20111222333', '2026-12-16').map((r) => r.id)).toEqual([1]);
-    expect(filterOperatorRequests(sample, 'ALL', 'maría pérez', '2026-12-16')).toHaveLength(5);
+    expect(filterOperatorRequests(sample, 'ALL', 'maría pérez', '2026-12-16')).toHaveLength(6);
   });
 
   it('formats UTC dates and exposes complete status and risk labels', () => {

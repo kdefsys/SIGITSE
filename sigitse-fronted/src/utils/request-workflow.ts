@@ -237,7 +237,7 @@ function matchesOperatorFilter(
     case 'LISTOS_DICTAMEN':
       return (
         request.status === RequestStatus.EN_REVISION &&
-        Boolean(request.inspectionRespondedAt)
+        Boolean(request.latestTechnicalReport)
       );
     case 'OBSERVADOS':
       return request.status === RequestStatus.OBSERVADO;
@@ -271,7 +271,7 @@ export function computeOperatorFilterCounts(
     }
     if (
       request.status === RequestStatus.EN_REVISION &&
-      request.inspectionRespondedAt
+      Boolean(request.latestTechnicalReport)
     ) {
       counts.LISTOS_DICTAMEN += 1;
     }
@@ -308,17 +308,60 @@ function matchesSearchQuery(request: ItseRequest, query: string): boolean {
   });
 }
 
+function compareByDeadlineAndId(a: ItseRequest, b: ItseRequest): number {
+  const aDue = a.dueAt ? a.dueAt.slice(0, 10) : '9999-12-31';
+  const bDue = b.dueAt ? b.dueAt.slice(0, 10) : '9999-12-31';
+  if (aDue !== bDue) return aDue.localeCompare(bDue);
+  return b.id - a.id;
+}
+
+function getOperatorPriorityRank(request: ItseRequest, todayIso: string): number {
+  if (
+    isRequestOverdue(request, todayIso) ||
+    (request.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
+      isDocumentRequirementOverdue(request, todayIso))
+  ) {
+    return 0;
+  }
+  if (
+    request.status === RequestStatus.POR_CLASIFICAR ||
+    request.status === RequestStatus.DOCUMENTOS_SUBSANADOS ||
+    request.status === RequestStatus.PENDIENTE ||
+    (request.status === RequestStatus.EN_REVISION &&
+      Boolean(request.latestTechnicalReport))
+  ) {
+    return 1;
+  }
+  if (request.status === RequestStatus.EN_REVISION) {
+    return 2;
+  }
+  if (
+    request.status === RequestStatus.APROBADO ||
+    request.status === RequestStatus.RECHAZADO
+  ) {
+    return 4;
+  }
+  return 3;
+}
+
 export function filterOperatorRequests(
   requests: readonly ItseRequest[],
   filter: OperatorFilterKey,
   query: string,
   todayIso: string = limaTodayIso(),
 ): ItseRequest[] {
-  return requests.filter(
-    (request) =>
-      matchesOperatorFilter(request, filter, todayIso) &&
-      matchesSearchQuery(request, query),
-  );
+  return requests
+    .filter(
+      (request) =>
+        matchesOperatorFilter(request, filter, todayIso) &&
+        matchesSearchQuery(request, query),
+    )
+    .sort((a, b) => {
+      const rankDiff =
+        getOperatorPriorityRank(a, todayIso) - getOperatorPriorityRank(b, todayIso);
+      if (rankDiff !== 0) return rankDiff;
+      return compareByDeadlineAndId(a, b);
+    });
 }
 
 export type InspectorFilterKey =
@@ -460,11 +503,6 @@ export function filterAndSortInspectorRequests(
       const rankDiff =
         getInspectorPriorityRank(a, todayIso) - getInspectorPriorityRank(b, todayIso);
       if (rankDiff !== 0) return rankDiff;
-
-      const aDue = a.dueAt ? a.dueAt.slice(0, 10) : '9999-12-31';
-      const bDue = b.dueAt ? b.dueAt.slice(0, 10) : '9999-12-31';
-      if (aDue !== bDue) return aDue.localeCompare(bDue);
-
-      return b.id - a.id;
+      return compareByDeadlineAndId(a, b);
     });
 }

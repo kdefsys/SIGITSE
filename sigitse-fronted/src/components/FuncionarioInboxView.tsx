@@ -69,7 +69,8 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
       req.status === RequestStatus.PENDIENTE ||
       req.status === RequestStatus.EN_REVISION ||
       req.status === RequestStatus.OBSERVADO;
-    const reportReady = req.status === RequestStatus.EN_REVISION && Boolean(req.inspectionRespondedAt);
+    const reportReady =
+      req.status === RequestStatus.EN_REVISION && Boolean(req.latestTechnicalReport);
 
     return (
       <div className="ds-table-actions">
@@ -156,7 +157,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
         )}
         <button
           type="button"
-          className="ds-btn ds-btn-sm ds-btn-subtle"
+          className="ds-btn ds-btn-sm ds-btn-secondary"
           onClick={() => onViewDetail(req.id)}
         >
           Ver detalle
@@ -275,129 +276,126 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             <table className="ds-table">
               <thead>
                 <tr>
-                  <th>Exp.</th>
-                  <th>Establecimiento / Solicitante</th>
-                  <th>Riesgo / Tasa</th>
-                  <th>Estado</th>
-                  <th>Inspector</th>
-                  <th>Vencimiento</th>
+                  <th>Expediente</th>
+                  <th>Riesgo</th>
+                  <th>Estado e inspección</th>
+                  <th>Plazo</th>
                   <th>Acciones</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((req) => {
                   const overdue = isRequestOverdue(req);
+                  const showUnassigned =
+                    !req.inspector &&
+                    (req.status === RequestStatus.PENDIENTE ||
+                      req.status === RequestStatus.EN_REVISION ||
+                      req.status === RequestStatus.OBSERVADO);
+                  const showVisit =
+                    Boolean(req.activeVisit) &&
+                    req.status !== RequestStatus.APROBADO &&
+                    req.status !== RequestStatus.RECHAZADO;
+                  const docOverdue =
+                    req.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
+                    isDocumentRequirementOverdue(req);
+
                   return (
                     <tr key={req.id}>
-                      <td className="mono" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                        {req.expedienteNumber ? (
-                          <div>
-                            <div>{req.expedienteNumber}</div>
-                            <span style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
-                              #{req.id}
+                      <td>
+                        <div className="ds-table-cell-stack">
+                          <span className="mono ds-table-code">
+                            {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
+                          </span>
+                          <strong className="ds-table-title">{req.title}</strong>
+                          <span className="ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
+                            {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
+                            {req.establishmentRuc ? ` · RUC ${req.establishmentRuc}` : ''}
+                          </span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="ds-table-cell-stack">
+                          <RiskBadge riskLevel={req.riskLevel} />
+                          {req.procedureCode && (
+                            <span className="mono ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
+                              {PROCEDURE_SHORT_CODE[req.procedureCode]}
                             </span>
-                          </div>
-                        ) : (
-                          `#${req.id}`
-                        )}
+                          )}
+                        </div>
                       </td>
                       <td>
-                        <strong style={{ display: 'block', fontWeight: 600 }}>{req.title}</strong>
-                        <span style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
-                          {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
-                          {req.establishmentRuc ? ` · RUC ${req.establishmentRuc}` : ''}
-                        </span>
-                      </td>
-                      <td>
-                        <RiskBadge riskLevel={req.riskLevel} />
-                        {req.procedureCode && (
-                          <div
-                            className="mono"
-                            style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', marginTop: '4px' }}
-                          >
-                            {PROCEDURE_SHORT_CODE[req.procedureCode]}
-                          </div>
-                        )}
-                      </td>
-                      <td>
-                        <StatusBadge status={req.status} />
-                        {req.status === RequestStatus.SUBSANACION_DOCUMENTAL &&
-                          req.documentRequirement && (
-                            <div
+                        <div className="ds-table-cell-stack">
+                          <StatusBadge status={req.status} />
+                          {req.status === RequestStatus.SUBSANACION_DOCUMENTAL && req.documentRequirement && (
+                            <span
+                              className="ds-table-meta"
                               style={{
-                                fontSize: 'var(--ds-text-label)',
-                                color: isDocumentRequirementOverdue(req)
-                                  ? 'var(--ds-text-danger)'
-                                  : 'var(--ds-text-subtlest)',
-                                marginTop: '4px',
-                                fontWeight: isDocumentRequirementOverdue(req) ? 600 : 400,
+                                color: docOverdue ? 'var(--ds-text-danger)' : 'var(--ds-text-subtlest)',
+                                fontWeight: docOverdue ? 600 : 400,
                               }}
                             >
-                              {isDocumentRequirementOverdue(req)
+                              {docOverdue
                                 ? 'Plazo doc. vencido'
                                 : `Vence ${formatShortDate(req.documentRequirement.dueAt)}`}
-                            </div>
+                            </span>
                           )}
-                        {req.status === RequestStatus.DOCUMENTOS_SUBSANADOS &&
-                          req.documentRequirement?.isLate && (
-                            <div
+                          {req.status === RequestStatus.DOCUMENTOS_SUBSANADOS &&
+                            req.documentRequirement?.isLate && (
+                              <span
+                                className="ds-table-meta"
+                                style={{ color: 'var(--ds-text-warning)', fontWeight: 600 }}
+                              >
+                                Respuesta tardía
+                              </span>
+                            )}
+                          {req.inspector ? (
+                            <span className="ds-table-meta">Inspector: {req.inspector.name}</span>
+                          ) : showUnassigned ? (
+                            <span className="ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
+                              Sin inspector asignado
+                            </span>
+                          ) : null}
+                          {showVisit && req.activeVisit && (
+                            <span className="tnum ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
+                              Visita: {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–
+                              {req.activeVisit.endTime}
+                            </span>
+                          )}
+                          {req.latestTechnicalReport ? (
+                            <span
+                              className="ds-table-meta"
                               style={{
-                                fontSize: 'var(--ds-text-label)',
-                                color: 'var(--ds-text-warning)',
-                                marginTop: '4px',
+                                color:
+                                  req.inspectionResult === 'CONFORME'
+                                    ? 'var(--ds-text-success)'
+                                    : 'var(--ds-text-warning)',
                                 fontWeight: 600,
                               }}
                             >
-                              Respuesta tardía
-                            </div>
+                              Informe v{req.latestTechnicalReport.version} (
+                              {req.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con obs.'})
+                            </span>
+                          ) : req.inspectionRespondedAt ? (
+                            <span
+                              className="ds-table-meta"
+                              style={{ color: 'var(--ds-text-warning)', fontWeight: 600 }}
+                            >
+                              Acta registrada · falta informe
+                            </span>
+                          ) : null}
+                          {req.status === RequestStatus.APROBADO && req.certificate && (
+                            <span
+                              className="mono ds-table-meta"
+                              style={{ color: 'var(--ds-text-success)', fontWeight: 600 }}
+                            >
+                              Certificado {req.certificate.certificateNumber}
+                            </span>
                           )}
-                      </td>
-                      <td>
-                        {req.inspector ? (
-                          <div>
-                            <span style={{ fontWeight: 500 }}>{req.inspector.name}</span>
-                            {req.activeVisit && (
-                              <div
-                                className="tnum"
-                                style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}
-                              >
-                                {formatShortDate(req.activeVisit.scheduledDate)} · {req.activeVisit.startTime}–{req.activeVisit.endTime}
-                              </div>
-                            )}
-                            {req.latestTechnicalReport ? (
-                              <div
-                                style={{
-                                  fontSize: 'var(--ds-text-label)',
-                                  color:
-                                    req.inspectionResult === 'CONFORME'
-                                      ? 'var(--ds-text-success)'
-                                      : 'var(--ds-text-warning)',
-                                  fontWeight: 600,
-                                }}
-                              >
-                                Informe v{req.latestTechnicalReport.version} (
-                                {req.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con obs.'})
-                              </div>
-                            ) : req.inspectionRespondedAt ? (
-                              <div style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-warning)', fontWeight: 600 }}>
-                                Acta registrada · falta informe
-                              </div>
-                            ) : null}
-                            {req.status === RequestStatus.APROBADO && req.certificate && (
-                              <div className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-success)', fontWeight: 600 }}>
-                                Certificado {req.certificate.certificateNumber}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--ds-text-subtlest)', fontSize: 'var(--ds-text-label)' }}>
-                            Sin asignar
-                          </span>
-                        )}
+                        </div>
                       </td>
                       <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
                         {req.dueAt ? (
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <div className="ds-table-cell-stack">
                             <span>{formatShortDate(req.dueAt)}</span>
                             {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
                           </div>
@@ -422,14 +420,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             return (
               <article key={req.id} className="ds-table-mobile-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                  <div>
-                    <span className="mono" style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', fontWeight: 600 }}>
+                  <div className="ds-table-cell-stack">
+                    <span className="mono ds-table-code">
                       {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
                     </span>
-                    <h4 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600, color: 'var(--ds-text)' }}>
+                    <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
                       {req.title}
                     </h4>
-                    <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)' }}>
+                    <p className="ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
                       {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
                     </p>
                   </div>

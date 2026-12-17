@@ -537,7 +537,9 @@ export const Dashboard: React.FC = () => {
                                 )}
                               </div>
                             </td>
-                            <td style={{ color: 'var(--ds-text-subtle)' }}>{registeredUser.email}</td>
+                            <td style={{ color: 'var(--ds-text-subtle)', overflowWrap: 'anywhere' }}>
+                              {registeredUser.email}
+                            </td>
                             <td className="tnum" style={{ color: 'var(--ds-text-subtle)' }}>
                               {new Date(registeredUser.createdAt).toLocaleDateString('es-PE')}
                             </td>
@@ -659,8 +661,7 @@ export const Dashboard: React.FC = () => {
                       <table className="ds-table">
                         <thead>
                           <tr>
-                            <th>Exp.</th>
-                            <th>Establecimiento</th>
+                            <th>Borrador</th>
                             <th>Última edición</th>
                             <th>Acciones</th>
                           </tr>
@@ -668,15 +669,15 @@ export const Dashboard: React.FC = () => {
                         <tbody>
                           {drafts.map((draft) => (
                             <tr key={draft.id}>
-                              <td className="mono" style={{ fontWeight: 600 }}>
-                                #{draft.id}
-                              </td>
                               <td>
-                                <strong style={{ fontWeight: 600 }}>
-                                  {draft.title.trim() || `Borrador #${draft.id}`}
-                                </strong>
+                                <div className="ds-table-cell-stack">
+                                  <span className="mono ds-table-code">#{draft.id}</span>
+                                  <strong className="ds-table-title">
+                                    {draft.title.trim() || `Borrador #${draft.id}`}
+                                  </strong>
+                                </div>
                               </td>
-                              <td className="tnum" style={{ color: 'var(--ds-text-subtle)' }}>
+                              <td className="tnum" style={{ color: 'var(--ds-text-subtle)', whiteSpace: 'nowrap' }}>
                                 {new Date(draft.updatedAt).toLocaleDateString('es-PE')}
                               </td>
                               <td>
@@ -690,7 +691,7 @@ export const Dashboard: React.FC = () => {
                                   </button>
                                   <button
                                     type="button"
-                                    className="ds-btn ds-btn-sm ds-btn-subtle"
+                                    className="ds-btn ds-btn-sm ds-btn-secondary"
                                     onClick={() => setSelectedDetailId(draft.id)}
                                   >
                                     Ver
@@ -728,7 +729,7 @@ export const Dashboard: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            className="ds-btn ds-btn-sm ds-btn-subtle"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
                             onClick={() => setSelectedDetailId(draft.id)}
                           >
                             Ver
