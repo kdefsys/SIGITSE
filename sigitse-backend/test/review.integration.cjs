@@ -114,7 +114,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       .expect(400);
     for (const token of [admin, inspector, funcionario]) {
       await api
-        .post('/itse')
+        .post('/itse/drafts')
         .auth(token, { type: 'bearer' })
         .send({ title: 'Forbidden', description: 'Forbidden' })
         .expect(403);
@@ -195,14 +195,13 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     ]) {
       await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
     }
-    await api.post('/itse').auth(owner, { type: 'bearer' }).send({ ...draftData, procedureType: 'PREVIA' }).expect(400);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicationCase: draftData.applicationCase, establishmentFunctions: draftData.establishmentFunctions }).expect(200);
     await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' })
       .send({ applicantCondition: null }).expect(200);
     const incompleteApplicant = await api.get(`/itse/${caseId}`).auth(owner, { type: 'bearer' }).expect(200);
     assert.equal(incompleteApplicant.body.applicantCondition, null);
-    const rejectedApplicant = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    const rejectedApplicant = await api.post(`/itse/${caseId}/request-classification`).auth(owner, { type: 'bearer' }).expect(400);
     assert.ok(rejectedApplicant.body.errors.applicantCondition);
     for (const invalid of [{ applicantCondition: 'OTRO' }, { applicantCondition: 7 }]) {
       await api.patch(`/itse/${caseId}/draft`).auth(owner, { type: 'bearer' }).send(invalid).expect(400);
@@ -218,7 +217,7 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
     assert.equal(incompleteEstablishment.body.establishmentArea, null);
     assert.equal(incompleteEstablishment.body.establishmentFloorCount, null);
     assert.equal(incompleteEstablishment.body.establishmentActivity, draftData.establishmentActivity);
-    const rejectedIncomplete = await api.post(`/itse/${caseId}/submit`).auth(owner, { type: 'bearer' }).expect(400);
+    const rejectedIncomplete = await api.post(`/itse/${caseId}/request-classification`).auth(owner, { type: 'bearer' }).expect(400);
     assert.ok(rejectedIncomplete.body.errors.establishmentArea);
     assert.ok(rejectedIncomplete.body.errors.establishmentFloorCount);
     for (const invalid of [
@@ -264,19 +263,13 @@ test('review reasons survive HTTP reload and subsequent approval; invalid writes
       { establishmentOperatingFloors: '1,,2' },
     ]) {
       const field = Object.keys(invalid)[0];
-      const rejected = await api
-        .post('/itse')
-        .auth(owner, { type: 'bearer' })
-        .send({ ...draftData, ...invalid })
-        .expect(400);
-      assert.ok(rejected.body.errors[field]);
       await api
         .patch(`/itse/${caseId}/draft`)
         .auth(owner, { type: 'bearer' })
         .send({ ...draftData, ...invalid })
         .expect(200);
       const failedSubmission = await api
-        .post(`/itse/${caseId}/submit`)
+        .post(`/itse/${caseId}/request-classification`)
         .auth(owner, { type: 'bearer' })
         .expect(400);
       assert.ok(failedSubmission.body.errors[field]);

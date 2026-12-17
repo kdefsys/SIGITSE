@@ -14,6 +14,9 @@ import {
   RiskLevel,
   Role,
 } from '@prisma/client';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import {
   BadRequestException,
   ConflictException,
@@ -75,7 +78,10 @@ describe('ItseService', () => {
         callback: (transaction: typeof transactionMock) => Promise<unknown>,
       ) => callback(transactionMock),
     ),
-    user: { findUnique: jest.fn<() => Promise<unknown>>() },
+    user: {
+      findUnique: jest.fn<() => Promise<unknown>>(),
+      findMany: jest.fn<() => Promise<unknown>>(),
+    },
   };
 
   beforeEach(async () => {
@@ -108,57 +114,6 @@ describe('ItseService', () => {
 
   it('should be defined', () => {
     expect(service).toBeDefined();
-  });
-
-  it('creates a request using the authenticated user ID', async () => {
-    const dto = {
-      applicationCase: ItseApplicationCase.NO_REQUIERE_LICENCIA,
-      establishmentFunctions: [EstablishmentFunction.COMERCIO],
-      title: 'Request',
-      description: 'Details',
-      applicantName: 'Maria Example',
-      applicantCondition: ApplicantCondition.PROPIETARIO,
-      applicantAddress: 'Av. Prueba 123, Miraflores',
-      applicantDocumentType: 'DNI',
-      applicantDocumentNumber: '12345678',
-      applicantEmail: 'maria@example.com',
-      applicantPhone: '+51999111222',
-      applicantPhoneCountry: 'PE',
-      establishmentBusinessName: 'Comercio de prueba',
-      establishmentAddress: 'Av. Example 123',
-      establishmentDistrict: 'San Miguel',
-      establishmentActivity: 'Venta de abarrotes',
-      establishmentOpeningHours: 'Lunes a sábado, 08:00 a 20:00',
-      establishmentArea: 85.75,
-      establishmentFloorCount: 3,
-      establishmentOperatingFloors: 'Sótano, 1, 2',
-      establishmentRiskDeclaration: validRiskDeclaration,
-    };
-    transactionMock.itseRequest.create.mockResolvedValue({
-      id: 12,
-      ...dto,
-      userId: 5,
-      status: 'PENDIENTE',
-    });
-    transactionMock.itseRequestHistory.create.mockResolvedValue({});
-
-    await service.create(dto, 5);
-
-    expect(transactionMock.itseRequest.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        ...dto,
-        userId: 5,
-        dueAt: expect.any(Date),
-      }),
-    });
-    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        requestId: 12,
-        actorId: 5,
-        action: 'SOLICITUD_RECIBIDA',
-        toStatus: 'PENDIENTE',
-      }),
-    });
   });
 
   it('creates a draft without starting its deadline', async () => {
@@ -1084,5 +1039,96 @@ describe('ItseService', () => {
     );
     expect(prismaMock.itseRequest.findMany).not.toHaveBeenCalled();
     expect(prismaMock.itseRequest.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('rejects attaching sworn declaration while request is still a BORRADOR', async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), 'sigitse-anexo4-'));
+    const tempPdf = join(tempDir, 'anexo4.pdf');
+    writeFileSync(tempPdf, '%PDF-1.4\n');
+    try {
+      prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+        id: 21,
+        status: 'BORRADOR',
+      });
+      transactionMock.document.create.mockResolvedValueOnce({ id: 77 });
+      transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+      await expect(
+        service.attachSwornDeclaration(
+          21,
+          {
+            filename: 'anexo4.pdf',
+            originalname: 'anexo4.pdf',
+            mimetype: 'application/pdf',
+            size: 9,
+            path: tempPdf,
+          } as Express.Multer.File,
+          5,
+          Role.ADMINISTRADO,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(transactionMock.document.create).not.toHaveBeenCalled();
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('clears previous inspection fields when reassigning an inspector on an OBSERVADO request', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 9,
+      name: 'Inspector Uno',
+      role: Role.INSPECTOR,
+    });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      status: 'OBSERVADO',
+    });
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 21,
+      inspectorId: 9,
+      status: 'EN_REVISION',
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.assignInspector(21, { inspectorId: 9 }, Role.FUNCIONARIO, 2);
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: {
+        inspectorId: 9,
+        status: 'EN_REVISION',
+        inspectionResult: null,
+        inspectionObservation: null,
+        inspectionRespondedAt: null,
+      },
+    });
+  });
+
+  it('lists inspectors ordered by active EN_REVISION workload ascending then name', async () => {
+    prismaMock.user.findMany.mockResolvedValueOnce([
+      { id: 2, name: 'Ana', _count: { inspectorRequests: 3 } },
+      { id: 3, name: 'Carlos', _count: { inspectorRequests: 1 } },
+      { id: 4, name: 'Beto', _count: { inspectorRequests: 1 } },
+    ]);
+
+    const inspectors = await service.listInspectors();
+
+    expect(prismaMock.user.findMany).toHaveBeenCalledWith({
+      where: { role: Role.INSPECTOR },
+      select: {
+        id: true,
+        name: true,
+        _count: {
+          select: {
+            inspectorRequests: { where: { status: 'EN_REVISION' } },
+          },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+    expect(inspectors).toEqual([
+      { id: 4, name: 'Beto', activeAssignments: 1 },
+      { id: 3, name: 'Carlos', activeAssignments: 1 },
+      { id: 2, name: 'Ana', activeAssignments: 3 },
+    ]);
   });
 });
