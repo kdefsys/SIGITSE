@@ -4,8 +4,32 @@ import { ValidationPipe } from '@nestjs/common';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
+  const frontendOrigin =
+    process.env.FRONTEND_ORIGIN ??
+    (process.env.NODE_ENV === 'production' ? undefined : 'http://localhost:5173');
+  if (!frontendOrigin) {
+    throw new Error('FRONTEND_ORIGIN must be configured for production.');
+  }
+
+  const parsedFrontendOrigin = new URL(frontendOrigin);
+  const isLoopback =
+    parsedFrontendOrigin.hostname === 'localhost' ||
+    parsedFrontendOrigin.hostname === '127.0.0.1' ||
+    parsedFrontendOrigin.hostname === '[::1]';
+  const allowInsecureLoopback =
+    process.env.NODE_ENV !== 'production' &&
+    isLoopback &&
+    parsedFrontendOrigin.protocol === 'http:';
+  if (
+    parsedFrontendOrigin.protocol !== 'https:' &&
+    !allowInsecureLoopback
+  ) {
+    throw new Error('The frontend origin must use HTTPS except in local development.');
+  }
+
   app.enableCors({
-    origin: 'http://localhost:5173',
+    origin: parsedFrontendOrigin.origin,
   });
 
   // Validación global de DTOs con sanitización de campos extras
