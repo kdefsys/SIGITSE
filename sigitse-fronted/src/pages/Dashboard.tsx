@@ -15,6 +15,7 @@ import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailModal } from '../components/RequestDetailModal';
 import { MyProfile } from '../components/MyProfile';
+import { CitizenRequestsView } from '../components/CitizenRequestsView';
 
 function formatDueDate(value: string) {
   return new Intl.DateTimeFormat('es-PE', {
@@ -42,6 +43,8 @@ export const Dashboard: React.FC = () => {
   const [requests, setRequests] = useState<ItseRequest[]>([]);
   const [drafts, setDrafts] = useState<ItseRequest[]>([]);
   const [draftsError, setDraftsError] = useState('');
+  const [requestsError, setRequestsError] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -63,11 +66,13 @@ export const Dashboard: React.FC = () => {
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
 
   const fetchRequests = async () => {
+    setRequestsError('');
     try {
       const response = await api.get('/itse');
       setRequests(response.data);
     } catch (err) {
       console.error('Error al cargar solicitudes', err);
+      setRequestsError('No se pudieron cargar los expedientes. Verifica tu conexión.');
     } finally {
       setLoading(false);
     }
@@ -90,7 +95,8 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  const refreshAdministradoData = async () => {
+  const refreshAdministradoData = async (notice?: string) => {
+    if (notice) setActionNotice(notice);
     await Promise.all([fetchRequests(), fetchDrafts()]);
   };
 
@@ -266,7 +272,7 @@ export const Dashboard: React.FC = () => {
                     className={`sidebar-link${activeView === 'drafts' ? ' sidebar-link-active' : ''}`}
                     onClick={() => setActiveView('drafts')}
                   >
-                    <span aria-hidden="true">▧</span> Mis borradores
+                    <span aria-hidden="true">▧</span> Mis borradores{drafts.length > 0 ? ` (${drafts.length})` : ''}
                   </button>
                 </li>
               </>
@@ -333,6 +339,15 @@ export const Dashboard: React.FC = () => {
                 : 'Gestión Integrada de Inspecciones Técnicas de Seguridad en Edificaciones'}
           </p>
         </header>
+
+        {actionNotice && (
+          <div className="alert alert-success" role="status">
+            <span>{actionNotice}</span>
+            <button type="button" className="btn btn-subtle btn-sm" onClick={() => setActionNotice('')}>
+              Ocultar
+            </button>
+          </div>
+        )}
 
         {activeView === 'profile' ? (
           <>
@@ -508,24 +523,36 @@ export const Dashboard: React.FC = () => {
           </section>
         ) : (
           <>
-            {user?.role === Role.ADMINISTRADO && (
-              <div
-                className="card"
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
-              >
-                <div>
-                  <h3>Mis Trámites ITSE</h3>
-                  <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-                    Registra una nueva solicitud y adjunta tus requisitos.
-                  </p>
+            {user?.role === Role.ADMINISTRADO ? (
+              <>
+                <div
+                  className="card"
+                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}
+                >
+                  <div>
+                    <h3 style={{ marginBottom: '0.15rem' }}>Mis Trámites ITSE</h3>
+                    <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem' }}>
+                      Sigue el avance por etapas de tus solicitudes o inicia una nueva.
+                    </p>
+                  </div>
+                  <button type="button" className="btn-primary" onClick={openNewDraft}>
+                    + Nuevo borrador
+                  </button>
                 </div>
-                <button className="btn-primary" onClick={openNewDraft}>
-                  + Nuevo borrador
-                </button>
-              </div>
-            )}
 
-            {/* Tabla General */}
+                <CitizenRequestsView
+                  requests={requests}
+                  loading={loading}
+                  error={requestsError}
+                  onRetry={() => void fetchRequests()}
+                  onNewDraft={openNewDraft}
+                  onViewDetail={(id) => setSelectedDetailId(id)}
+                  onCompleteSubmission={(req) => setSelectedCompleteRequest(req)}
+                  onSubsanate={(req) => setSelectedSubsanateRequest(req)}
+                />
+              </>
+            ) : (
+            /* Tabla General */
             <div className="card">
               <h3 style={{ marginBottom: '1rem' }}>Expedientes Registrados</h3>
               {loading ? (
@@ -683,6 +710,7 @@ export const Dashboard: React.FC = () => {
                 </table>
               )}
             </div>
+            )}
           </>
         )}
       </main>
