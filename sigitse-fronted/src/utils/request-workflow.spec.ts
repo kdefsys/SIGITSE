@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { RequestStatus, type ItseRequest } from '../types';
 import {
+  computeInspectorFilterCounts,
   computeOperatorFilterCounts,
+  filterAndSortInspectorRequests,
   filterOperatorRequests,
   formatShortDate,
+  getInspectorStage,
   getWorkflowProgress,
   isDocumentRequirementOverdue,
   isRequestOverdue,
@@ -263,5 +266,192 @@ describe('Operator filtering and counts', () => {
       ALTO: 'Riesgo Alto',
       MUY_ALTO: 'Riesgo Muy Alto',
     });
+  });
+});
+
+describe('Inspector inbox stage, filtering, and priority sorting', () => {
+  const inspectorSample: ItseRequest[] = [
+    makeRequest({
+      id: 4,
+      expedienteNumber: 'EXP-2026-000004',
+      title: 'tienda',
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-30',
+      inspectionRespondedAt: '2026-12-17T00:02:15.815Z',
+      inspectionResult: 'CON_OBSERVACIONES',
+      latestTechnicalReport: null,
+    }),
+    makeRequest({
+      id: 1,
+      expedienteNumber: 'EXP-2026-000001',
+      title: 'PRUEBA FLUJO ANEXO 2 1795744290269',
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-11',
+      inspectionRespondedAt: null,
+    }),
+    makeRequest({
+      id: 7,
+      expedienteNumber: 'EXP-2026-000007',
+      title: 'Bazar Norte',
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-22',
+      inspectionRespondedAt: null,
+      inspectionCatalog: {
+        catalogVersion: 'CAT-ITSE-POST-2018',
+        preChecks: {
+          riskMatchesEstablishment: true,
+          establishmentImplemented: true,
+        },
+        items: [{ code: 'I-01', status: 'CUMPLE', detail: null, noPhotoReason: null }],
+        outcome: {
+          applicantConformity: null,
+          deliveryReceiptStatus: null,
+          deliveryReceiptNote: null,
+          panelNoPhotoReason: null,
+          compliesRelevantSafety: null,
+          hasMinorObservations: null,
+        },
+      },
+    }),
+    makeRequest({
+      id: 8,
+      expedienteNumber: 'EXP-2026-000008',
+      title: 'Librería Sur',
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-20',
+      inspectionRespondedAt: '2026-12-15T12:00:00.000Z',
+      inspectionResult: 'CONFORME',
+      latestTechnicalReport: {
+        id: 11,
+        version: 1,
+        reportNumber: 'IT-2026-000008-v1',
+        result: 'CONFORME',
+        sha256: 'abc',
+        photoCount: 1,
+        generatedAt: '2026-12-15T13:00:00.000Z',
+      },
+    }),
+    makeRequest({
+      id: 9,
+      expedienteNumber: 'EXP-2026-000009',
+      title: 'Cafetería Centro',
+      status: RequestStatus.APROBADO,
+      dueAt: '2026-12-10',
+      inspectionRespondedAt: '2026-12-09T12:00:00.000Z',
+      inspectionResult: 'CONFORME',
+      latestTechnicalReport: {
+        id: 12,
+        version: 1,
+        reportNumber: 'IT-2026-000009-v1',
+        result: 'CONFORME',
+        sha256: 'def',
+        photoCount: 2,
+        generatedAt: '2026-12-09T13:00:00.000Z',
+      },
+    }),
+  ];
+
+  it('derives a single clear stage badge and plain detail text without pill soup', () => {
+    expect(getInspectorStage(inspectorSample[1])).toEqual({
+      stage: 'POR_INSPECCIONAR',
+      badgeLabel: 'Pendiente de acta',
+      badgeTone: 'info',
+      detailText: null,
+    });
+    expect(getInspectorStage(inspectorSample[2])).toEqual({
+      stage: 'POR_INSPECCIONAR',
+      badgeLabel: 'Pendiente de acta',
+      badgeTone: 'info',
+      detailText: 'Borrador 1/67',
+    });
+    expect(getInspectorStage(inspectorSample[0])).toEqual({
+      stage: 'INFORME_PENDIENTE',
+      badgeLabel: 'Informe pendiente',
+      badgeTone: 'warning',
+      detailText: 'Acta: Con observaciones',
+    });
+    expect(getInspectorStage(inspectorSample[3])).toEqual({
+      stage: 'CON_INFORME',
+      badgeLabel: 'Informe v1',
+      badgeTone: 'info',
+      detailText: 'Acta: Conforme · En dictamen',
+    });
+    expect(getInspectorStage(inspectorSample[4])).toEqual({
+      stage: 'OTRO',
+      badgeLabel: 'Aprobado',
+      badgeTone: 'neutral',
+      detailText: 'Informe v1',
+    });
+  });
+
+  it('computes inspector filter tab counts accurately', () => {
+    expect(computeInspectorFilterCounts(inspectorSample)).toEqual({
+      ALL: 5,
+      POR_INSPECCIONAR: 2,
+      INFORME_PENDIENTE: 1,
+      CON_INFORME: 2,
+    });
+  });
+
+  it('prioritizes overdue pending inspections first and filters by tab and text query', () => {
+    expect(
+      filterAndSortInspectorRequests(inspectorSample, 'ALL', '', '2026-12-17').map(
+        (r) => r.id,
+      ),
+    ).toEqual([1, 7, 4, 8, 9]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'POR_INSPECCIONAR',
+        '',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([1, 7]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'INFORME_PENDIENTE',
+        '',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([4]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'CON_INFORME',
+        '',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([8, 9]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'ALL',
+        'EXP-2026-000004',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([4]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'ALL',
+        '#1',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([1]);
+
+    expect(
+      filterAndSortInspectorRequests(
+        inspectorSample,
+        'ALL',
+        'tienda',
+        '2026-12-17',
+      ).map((r) => r.id),
+    ).toEqual([4]);
   });
 });

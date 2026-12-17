@@ -964,9 +964,10 @@
 }
 
 .ds-workspace-main {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
-  width: min(1160px, 100%);
+  width: 100%;
+  max-width: 1280px;
   margin: 0 auto;
   padding: var(--ds-space-300) var(--ds-space-300) var(--ds-space-500);
 }
@@ -1137,10 +1138,35 @@
   background: var(--ds-surface-subtle);
 }
 
+.ds-table-cell-stack {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.ds-table-code {
+  font-size: var(--ds-text-label);
+  color: var(--ds-text-subtlest);
+  font-weight: 600;
+}
+
+.ds-table-title {
+  font-weight: 600;
+  color: var(--ds-text);
+  overflow-wrap: anywhere;
+}
+
+.ds-table-meta {
+  font-size: var(--ds-text-label);
+  color: var(--ds-text-subtle);
+}
+
 .ds-table-actions {
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
 .ds-table-mobile {

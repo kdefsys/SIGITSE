@@ -1,0 +1,348 @@
+import React, { useMemo, useState } from 'react';
+import type { ItseRequest } from '../types';
+import {
+  computeInspectorFilterCounts,
+  filterAndSortInspectorRequests,
+  formatShortDate,
+  getInspectorStage,
+  isRequestOverdue,
+  type InspectorFilterKey,
+  type InspectorStageInfo,
+} from '../utils/request-workflow';
+import { AlertCircleIcon, SearchIcon } from './ui/Icons';
+import { StatusBadge } from './ui/StatusBadge';
+
+interface InspectorInboxViewProps {
+  requests: ItseRequest[];
+  loading: boolean;
+  error: string;
+  generatingReportId: number | null;
+  onRetry: () => void;
+  onInspect: (requestId: number) => void;
+  onGenerateReport: (request: ItseRequest) => void;
+  onViewDetail: (requestId: number) => void;
+}
+
+const FILTER_OPTIONS: ReadonlyArray<{ key: InspectorFilterKey; label: string }> = [
+  { key: 'ALL', label: 'Todos' },
+  { key: 'POR_INSPECCIONAR', label: 'Por inspeccionar' },
+  { key: 'INFORME_PENDIENTE', label: 'Informe pendiente' },
+  { key: 'CON_INFORME', label: 'Con informe' },
+];
+
+const LOZENGE_CLASS: Record<InspectorStageInfo['badgeTone'], string> = {
+  info: 'ds-lozenge-info',
+  warning: 'ds-lozenge-warning',
+  success: 'ds-lozenge-success',
+  neutral: 'ds-lozenge-neutral',
+  danger: 'ds-lozenge-danger',
+};
+
+function formatRequestMetaLine(req: ItseRequest): string | null {
+  const parts: string[] = [];
+  if (req.activeVisit) {
+    parts.push(
+      `Visita: ${formatShortDate(req.activeVisit.scheduledDate)} · ${req.activeVisit.startTime}–${req.activeVisit.endTime}`,
+    );
+  }
+  const photosCount = req.inspectionPhotos?.length ?? 0;
+  if (photosCount > 0) {
+    parts.push(`${photosCount} ${photosCount === 1 ? 'foto' : 'fotos'}`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
+  requests,
+  loading,
+  error,
+  generatingReportId,
+  onRetry,
+  onInspect,
+  onGenerateReport,
+  onViewDetail,
+}) => {
+  const [filter, setFilter] = useState<InspectorFilterKey>('ALL');
+  const [query, setQuery] = useState('');
+
+  const counts = useMemo(() => computeInspectorFilterCounts(requests), [requests]);
+  const filtered = useMemo(
+    () => filterAndSortInspectorRequests(requests, filter, query),
+    [requests, filter, query],
+  );
+
+  const renderStageBadge = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
+    if (stageInfo.stage === 'OTRO') {
+      return <StatusBadge status={req.status} />;
+    }
+    return (
+      <span className={`ds-lozenge ${LOZENGE_CLASS[stageInfo.badgeTone]}`}>
+        {stageInfo.badgeLabel}
+      </span>
+    );
+  };
+
+  const renderActions = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
+    const canInspect = stageInfo.stage === 'POR_INSPECCIONAR';
+    const canGenerateReport = stageInfo.stage === 'INFORME_PENDIENTE';
+    const isGenerating = generatingReportId === req.id;
+    const isInProgress =
+      req.activeVisit?.status === 'INICIADA' ||
+      (req.inspectionCatalog?.items?.length ?? 0) > 0;
+
+    return (
+      <div className="ds-table-actions">
+        {canInspect && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-primary"
+            onClick={() => onInspect(req.id)}
+          >
+            {isInProgress ? 'Continuar inspección' : 'Completar inspección'}
+          </button>
+        )}
+        {canGenerateReport && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-primary"
+            disabled={isGenerating}
+            aria-busy={isGenerating}
+            onClick={() => onGenerateReport(req)}
+          >
+            {isGenerating ? 'Generando...' : 'Generar informe'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="ds-btn ds-btn-sm ds-btn-secondary"
+          onClick={() => onViewDetail(req.id)}
+        >
+          Ver detalle
+        </button>
+      </div>
+    );
+  };
+
+  const toolbar = (
+    <div className="ds-table-toolbar">
+      <div className="ds-table-toolbar-row">
+        <div className="ds-search-wrap">
+          <span className="ds-search-icon" aria-hidden="true">
+            <SearchIcon size={15} />
+          </span>
+          <input
+            id="inspector-search-input"
+            type="search"
+            className="ds-input ds-search-input"
+            aria-label="Buscar inspecciones asignadas"
+            placeholder="Buscar por expediente, #ID, establecimiento o RUC..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        <span
+          className="tnum"
+          style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)' }}
+        >
+          Mostrando {filtered.length} de {requests.length} inspecciones
+        </span>
+      </div>
+
+      <div className="ds-filter-tabs" role="tablist" aria-label="Filtros de inspecciones asignadas">
+        {FILTER_OPTIONS.map((option) => {
+          const active = filter === option.key;
+          return (
+            <button
+              key={option.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setFilter(option.key)}
+              className={`ds-filter-tab ${active ? 'ds-filter-tab-active' : ''}`}
+            >
+              <span>{option.label}</span>
+              <span className="ds-filter-tab-count">{counts[option.key]}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  if (loading) {
+    return (
+      <div className="ds-table-container">
+        {toolbar}
+        <div className="ds-panel-body">
+          <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando inspecciones asignadas...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error && requests.length === 0) {
+    return (
+      <div
+        className="ds-banner ds-banner-danger"
+        role="alert"
+        style={{ justifyContent: 'space-between', alignItems: 'center' }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ds-space-100)' }}>
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+        <button type="button" className="ds-btn ds-btn-secondary ds-btn-sm" onClick={onRetry}>
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  if (requests.length === 0) {
+    return (
+      <div className="ds-empty-state">
+        <h3>No hay inspecciones asignadas</h3>
+        <p>Los expedientes que el funcionario te asigne aparecerán aquí para verificar condiciones y emitir informe técnico.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="ds-table-container">
+        {toolbar}
+
+        {filtered.length === 0 ? (
+          <div style={{ padding: 'var(--ds-space-400) var(--ds-space-300)', textAlign: 'center' }}>
+            <h3 style={{ fontSize: 'var(--ds-text-heading-sm)', fontWeight: 600, color: 'var(--ds-text)' }}>
+              Sin resultados para el filtro actual
+            </h3>
+            <p style={{ margin: 'var(--ds-space-100) auto var(--ds-space-200)', color: 'var(--ds-text-subtle)' }}>
+              Ajusta el texto de búsqueda o vuelve a mostrar todas tus inspecciones asignadas.
+            </p>
+            <button
+              type="button"
+              className="ds-btn ds-btn-secondary ds-btn-sm"
+              onClick={() => {
+                setFilter('ALL');
+                setQuery('');
+              }}
+            >
+              Limpiar filtros
+            </button>
+          </div>
+        ) : (
+          <div className="ds-table-scroll">
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th>Expediente</th>
+                  <th>Avance técnico</th>
+                  <th>Plazo</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.map((req) => {
+                  const stageInfo = getInspectorStage(req);
+                  const overdue = isRequestOverdue(req);
+                  const metaLine = formatRequestMetaLine(req);
+                  return (
+                    <tr key={req.id}>
+                      <td>
+                        <div className="ds-table-cell-stack">
+                          <span className="mono ds-table-code">
+                            {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
+                          </span>
+                          <strong className="ds-table-title">{req.title}</strong>
+                          {metaLine && <span className="tnum ds-table-meta">{metaLine}</span>}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="ds-table-cell-stack">
+                          {renderStageBadge(req, stageInfo)}
+                          {stageInfo.detailText && (
+                            <span className="ds-table-meta">{stageInfo.detailText}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
+                        {req.dueAt ? (
+                          <div className="ds-table-cell-stack">
+                            <span>{formatShortDate(req.dueAt)}</span>
+                            {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
+                          </div>
+                        ) : (
+                          <span style={{ color: 'var(--ds-text-subtlest)' }}>Sin fecha</span>
+                        )}
+                      </td>
+                      <td>{renderActions(req, stageInfo)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {filtered.length > 0 && (
+        <div className="ds-table-mobile">
+          {filtered.map((req) => {
+            const stageInfo = getInspectorStage(req);
+            const overdue = isRequestOverdue(req);
+            const metaLine = formatRequestMetaLine(req);
+            return (
+              <article key={req.id} className="ds-table-mobile-card">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                  <div className="ds-table-cell-stack">
+                    <span className="mono ds-table-code">
+                      {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
+                    </span>
+                    <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      {req.title}
+                    </h4>
+                    {metaLine && <p className="tnum ds-table-meta">{metaLine}</p>}
+                  </div>
+                  <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
+                    {renderStageBadge(req, stageInfo)}
+                    {stageInfo.detailText && (
+                      <span className="ds-table-meta" style={{ textAlign: 'right' }}>
+                        {stageInfo.detailText}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className="tnum"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                    fontSize: 'var(--ds-text-body-sm)',
+                    color: 'var(--ds-text-subtle)',
+                  }}
+                >
+                  <strong style={{ color: 'var(--ds-text)' }}>Plazo:</strong>{' '}
+                  {req.dueAt ? formatShortDate(req.dueAt) : 'Sin fecha'}
+                  {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
+                </div>
+
+                {renderActions(req, stageInfo)}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
