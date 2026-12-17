@@ -82,184 +82,7 @@ textarea:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* Botones de compatibilidad (modales / wizard) alineados a .ds-btn */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  height: var(--ds-control-md);
-  padding: 0 var(--ds-space-200);
-  border-radius: var(--ds-radius-sm);
-  border: 1px solid transparent;
-  font-size: var(--ds-text-body);
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--ds-duration-fast) var(--ds-ease-productive),
-    border-color var(--ds-duration-fast) var(--ds-ease-productive),
-    color var(--ds-duration-fast) var(--ds-ease-productive);
-}
-
-.btn-sm {
-  height: var(--ds-control-sm);
-  padding: 0 var(--ds-space-150);
-  font-size: var(--ds-text-body-sm);
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  height: var(--ds-control-md);
-  padding: 0 var(--ds-space-200);
-  background-color: var(--ds-bg-brand);
-  color: var(--ds-text-inverse);
-  border: 1px solid var(--ds-bg-brand);
-  border-radius: var(--ds-radius-sm);
-  font-size: var(--ds-text-body);
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color var(--ds-duration-fast) var(--ds-ease-productive),
-    border-color var(--ds-duration-fast) var(--ds-ease-productive);
-}
-
-.btn-primary.btn-sm {
-  height: var(--ds-control-sm);
-  padding: 0 var(--ds-space-150);
-  font-size: var(--ds-text-body-sm);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background-color: var(--ds-bg-brand-hover);
-  border-color: var(--ds-bg-brand-hover);
-}
-
-.btn-primary:active:not(:disabled) {
-  background-color: var(--ds-bg-brand-pressed);
-  border-color: var(--ds-bg-brand-pressed);
-}
-
-.btn-primary:disabled,
-.btn:disabled {
-  background: var(--ds-bg-neutral);
-  border-color: var(--ds-border);
-  color: var(--ds-text-disabled);
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background-color: var(--ds-surface);
-  color: var(--ds-text);
-  border-color: var(--ds-border);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background-color: var(--ds-surface-hovered);
-  border-color: var(--ds-border-strong);
-}
-
-.btn-subtle {
-  background-color: transparent;
-  color: var(--ds-text-subtle);
-  border-color: transparent;
-}
-
-.btn-subtle:hover:not(:disabled) {
-  background-color: var(--ds-surface-hovered);
-  color: var(--ds-text);
-}
-
-.btn-danger {
-  background-color: var(--ds-bg-danger-bold);
-  color: var(--ds-text-inverse);
-  border-color: var(--ds-bg-danger-bold);
-}
-
-.btn-danger:hover:not(:disabled) {
-  background-color: var(--ds-bg-danger-bold-hover);
-}
-
-/* Superficies y tarjetas */
-.card {
-  background: var(--ds-surface);
-  border: 1px solid var(--ds-border);
-  border-radius: var(--ds-radius-md);
-  padding: var(--ds-space-250);
-  margin-bottom: var(--ds-space-250);
-}
-
-/* Alertas Carbon (compatibilidad modales/wizard) */
-.alert {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--ds-space-150);
-  padding: var(--ds-space-150);
-  border-radius: var(--ds-radius-none);
-  border: 1px solid var(--ds-border);
-  border-left-width: 3px;
-  font-size: var(--ds-text-body-sm);
-  margin-bottom: var(--ds-space-200);
-}
-
-.alert-error {
-  background: var(--ds-bg-danger);
-  border-color: #ffd5d2;
-  border-left-color: var(--ds-border-danger);
-  color: var(--ds-text-danger);
-}
-
-.alert-success {
-  background: var(--ds-bg-success);
-  border-color: #baf3db;
-  border-left-color: var(--ds-border-success);
-  color: var(--ds-text);
-}
-
-.alert-warning {
-  background: var(--ds-bg-warning);
-  border-color: #f5cd47;
-  border-left-color: var(--ds-border-warning);
-  color: var(--ds-text);
-}
-
-.alert-info {
-  background: var(--ds-bg-info);
-  border-color: #cce0ff;
-  border-left-color: var(--ds-border-info);
-  color: var(--ds-text);
-}
-
-/* Badges de compatibilidad para wizard */
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 2px 6px;
-  border-radius: var(--ds-radius-sm);
-  border: 1px solid transparent;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  line-height: 1.3;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-.badge-por_clasificar {
-  background: var(--ds-bg-info);
-  border-color: #cce0ff;
-  color: var(--ds-text-info);
-}
-
-/* Formularios reutilizables (modales/wizard) */
+/* Formularios reutilizables (wizard) */
 .field {
   margin-bottom: var(--ds-space-200);
   min-width: 0;
@@ -496,66 +319,7 @@ textarea:focus-visible {
   color: var(--ds-text-success);
 }
 
-/* Detalle del expediente (se unifica en Modal en Commit 2) */
-.request-detail-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  display: grid;
-  place-items: center;
-  padding: var(--ds-space-200);
-  background: rgba(9, 30, 66, 0.54);
-}
-
-.request-detail-modal {
-  width: min(760px, 100%);
-  max-height: min(90vh, 900px);
-  overflow: auto;
-  border-radius: var(--ds-radius-md);
-  background: var(--ds-surface);
-  box-shadow: var(--ds-shadow-overlay);
-}
-
-.request-detail-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--ds-space-200);
-  padding: var(--ds-space-200) var(--ds-space-300);
-  border-bottom: 1px solid var(--ds-border);
-  background: var(--ds-surface);
-}
-
-.request-detail-header h2 {
-  color: var(--ds-text);
-  font-size: var(--ds-text-heading-md);
-  font-weight: 600;
-}
-
-.request-detail-eyebrow {
-  margin-bottom: var(--ds-space-050);
-  color: var(--ds-text-subtlest);
-  font-size: var(--ds-text-label);
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.request-detail-close {
-  border: 0;
-  background: transparent;
-  color: var(--ds-text-subtle);
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.request-detail-content {
-  padding: 0 var(--ds-space-300);
-}
-
+/* Secciones del detalle del expediente */
 .request-detail-section {
   padding: var(--ds-space-250) 0;
   border-bottom: 1px solid var(--ds-border-subtle);
@@ -596,26 +360,9 @@ textarea:focus-visible {
   grid-column: 1 / -1;
 }
 
-.deadline-alert,
-.request-detail-error {
-  margin: var(--ds-space-200) var(--ds-space-300) 0;
-  padding: var(--ds-space-150);
-  border: 1px solid #ffd5d2;
-  border-left: 3px solid var(--ds-border-danger);
-  border-radius: var(--ds-radius-none);
-  background: var(--ds-bg-danger);
-  color: var(--ds-text-danger);
-  font-size: var(--ds-text-body-sm);
-  font-weight: 500;
-}
-
 .request-detail-message {
   color: var(--ds-text-subtle);
   font-size: var(--ds-text-body);
-}
-
-.request-detail-content > .request-detail-message {
-  padding: var(--ds-space-200) 0;
 }
 
 .request-document-list,
@@ -650,11 +397,6 @@ textarea:focus-visible {
   font-size: var(--ds-text-label);
 }
 
-.request-document-list button:disabled {
-  cursor: wait;
-  opacity: 0.6;
-}
-
 .request-history-list li {
   position: relative;
   display: flex;
@@ -674,14 +416,6 @@ textarea:focus-visible {
 .request-history-list li p {
   color: var(--ds-text-subtle);
   font-size: var(--ds-text-body-sm);
-}
-
-.request-detail-footer {
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--ds-space-200) var(--ds-space-300);
-  border-top: 1px solid var(--ds-border);
-  background: var(--ds-surface-subtle);
 }
 
 @media (max-width: 768px) {

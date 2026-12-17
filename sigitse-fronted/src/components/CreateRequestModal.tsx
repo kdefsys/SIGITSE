@@ -11,7 +11,7 @@ import {
 import { riskCriterionOptions, type EstablishmentRiskDeclaration } from '../risk-declaration-options';
 import { isValidEmail } from '../utils/request-workflow';
 import { Modal } from './ui/Modal';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon } from './ui/Icons';
+import { AlertCircleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon } from './ui/Icons';
 
 interface DraftFields {
   applicationCase: string;
@@ -508,46 +508,47 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       subtitle="Completa los 3 pasos para que la municipalidad clasifique el nivel de riesgo (Anexo 3)."
       footer={
         <>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={loading}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
               Cancelar
             </button>
-            <button type="button" className="btn btn-subtle" onClick={() => void save(false)} disabled={loading}>
+            <button type="button" className="ds-btn ds-btn-md ds-btn-subtle" onClick={() => void save(false)} disabled={loading}>
               {action === 'draft' ? 'Guardando...' : 'Guardar borrador'}
             </button>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             {step > 1 && (
               <button
                 key="wizard-prev"
                 type="button"
-                className="btn btn-secondary"
+                className="ds-btn ds-btn-md ds-btn-secondary"
                 disabled={loading}
                 onClick={() => {
                   setError('');
                   setStep((current) => (current === 3 ? 2 : 1));
                 }}
               >
-                <ChevronLeftIcon /> Anterior
+                <ChevronLeftIcon size={15} /> Anterior
               </button>
             )}
             {step < 3 ? (
               <button
                 key="wizard-next"
                 type="button"
-                className="btn-primary"
+                className="ds-btn ds-btn-md ds-btn-primary"
                 disabled={loading}
                 onClick={goNextStep}
               >
-                Siguiente <ChevronRightIcon />
+                Siguiente <ChevronRightIcon size={15} />
               </button>
             ) : (
               <button
                 key="wizard-submit"
                 type="submit"
                 form="create-request-wizard-form"
-                className="btn-primary"
+                className="ds-btn ds-btn-md ds-btn-primary"
                 disabled={loading}
+                aria-busy={loading}
               >
                 {action === 'present' ? 'Enviando...' : 'Enviar para clasificación de riesgo'}
               </button>
@@ -585,7 +586,8 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
       </nav>
 
       {error && (
-        <div className="alert alert-error" role="alert">
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
           <span>{error}</span>
         </div>
       )}
@@ -715,7 +717,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                     <button
                       id="request-establishmentDistrict"
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="ds-btn ds-btn-sm ds-btn-secondary"
                       style={{ marginTop: '0.35rem' }}
                       aria-invalid={Boolean(fieldErrors.establishmentDistrict)}
                       onClick={() => changeField('establishmentDistrict', 'San Miguel')}
@@ -797,7 +799,7 @@ export const CreateRequestModal: React.FC<Props> = ({ isOpen, draft, profile, on
                     Indica si cada característica de tus funciones aplica o no corresponde. El funcionario clasificará el riesgo oficial.
                   </p>
                   {selectedCriteria.length > 0 && (
-                    <span className="badge badge-por_clasificar tnum">
+                    <span className="ds-lozenge ds-lozenge-info tnum">
                       Respondidos: {answeredCriteriaCount} de {selectedCriteria.length}
                     </span>
                   )}

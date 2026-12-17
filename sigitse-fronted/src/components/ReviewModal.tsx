@@ -6,6 +6,8 @@ import {
   inspectionChecklistOptions,
 } from '../inspection-checklist-options';
 import { RequestStatus, type ItseRequest } from '../types';
+import { AlertCircleIcon } from './ui/Icons';
+import { Modal } from './ui/Modal';
 
 interface Props {
   request: ItseRequest | null;
@@ -87,158 +89,178 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
   };
 
   return (
-    <div style={overlayStyle}>
-      <div
-        className="card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="review-modal-title"
-        style={{ width: '580px', maxWidth: 'calc(100vw - 2rem)', maxHeight: '90vh', overflowY: 'auto', background: '#fff' }}
-      >
-        <h3 id="review-modal-title" style={{ marginBottom: '0.35rem' }}>
-          Evaluar expediente #{request.id}
-        </h3>
-        <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.9rem' }}>
-          {request.title} · Estado actual: <strong>{request.status}</strong>
-        </p>
-
-        {request.inspectionRespondedAt ? (
-          <section style={inspectorBoxStyle}>
-            <h4 style={{ fontSize: '0.88rem', marginBottom: '0.35rem', color: '#0f172a' }}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      busy={loading}
+      title={`Evaluar expediente #${request.id}`}
+      subtitle={`${request.title} · Estado actual: ${request.status}`}
+      footer={
+        <>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="review-modal-form"
+            className="ds-btn ds-btn-md ds-btn-primary"
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading ? 'Guardando...' : 'Emitir dictamen'}
+          </button>
+        </>
+      }
+    >
+      {request.inspectionRespondedAt ? (
+        <section
+          style={{
+            marginBottom: 'var(--ds-space-200)',
+            padding: 'var(--ds-space-150)',
+            border: '1px solid var(--ds-border)',
+            borderRadius: 'var(--ds-radius-md)',
+            background: 'var(--ds-surface-subtle)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+            <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, color: 'var(--ds-text)' }}>
               Informe del inspector ({request.inspector?.name ?? 'Inspector asignado'})
             </h4>
-            <p style={{ fontSize: '0.83rem', color: '#1e293b', marginBottom: '0.4rem' }}>
-              Resultado:{' '}
-              <strong>
-                {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
-              </strong>{' '}
-              · {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(request.inspectionRespondedAt))}
+            <span className={`ds-lozenge ${request.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}>
+              {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
+            </span>
+          </div>
+          <p style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)', marginBottom: '6px' }}>
+            Registrado el{' '}
+            {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+              new Date(request.inspectionRespondedAt),
+            )}
+          </p>
+          {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
+            <ul style={{ margin: '6px 0', paddingLeft: '1.15rem', fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
+              {request.inspectionChecklist.map((item) => (
+                <li
+                  key={item.code}
+                  style={{
+                    marginBottom: '3px',
+                    color: item.status === 'NO_CUMPLE' ? 'var(--ds-text-danger)' : 'var(--ds-text-subtle)',
+                  }}
+                >
+                  <strong style={{ color: item.status === 'NO_CUMPLE' ? 'var(--ds-text-danger)' : 'var(--ds-text)' }}>
+                    {inspectionCategoryLabel(item.code)}:
+                  </strong>{' '}
+                  {statusTag[item.status]}
+                  {item.detail ? ` — ${item.detail}` : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+          {request.inspectionObservation && (
+            <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginTop: '6px' }}>
+              <strong style={{ color: 'var(--ds-text)' }}>Comentario técnico:</strong> {request.inspectionObservation}
             </p>
-            {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
-              <ul style={{ margin: '0.4rem 0', paddingLeft: '1.1rem', fontSize: '0.8rem', color: '#334155' }}>
-                {request.inspectionChecklist.map((item) => (
-                  <li
-                    key={item.code}
+          )}
+        </section>
+      ) : (
+        <div className="ds-banner ds-banner-warning">
+          <span>
+            Aún no se registra informe de inspección. Para aprobar este expediente primero debes asignar un inspector y
+            esperar su resultado.
+          </span>
+        </div>
+      )}
+
+      {request.subsanationSubmittedAt && request.subsanationNote && (
+        <div className="ds-banner ds-banner-info">
+          <div>
+            <strong style={{ display: 'block', marginBottom: '2px' }}>
+              Subsanación enviada por el administrado (
+              {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+                new Date(request.subsanationSubmittedAt),
+              )}
+              )
+            </strong>
+            <span>{request.subsanationNote}</span>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <form id="review-modal-form" onSubmit={handleSubmit}>
+        <div className="ds-field">
+          <label htmlFor="review-action-select" className="ds-label">
+            Dictamen de la revisión <span className="ds-required" aria-hidden="true">*</span>
+          </label>
+          <select
+            id="review-action-select"
+            className="ds-select"
+            value={action}
+            onChange={(e) => setAction(e.target.value)}
+          >
+            {canApprove && <option value={RequestStatus.APROBADO}>APROBAR</option>}
+            <option value={RequestStatus.OBSERVADO}>OBSERVAR</option>
+            <option value={RequestStatus.RECHAZADO}>RECHAZAR</option>
+          </select>
+        </div>
+
+        {action !== RequestStatus.APROBADO && (
+          <>
+            <fieldset className="fieldset-box">
+              <legend className="ds-label" style={{ padding: '0 4px', marginBottom: 0 }}>
+                Categorías observadas (Anexo 6a) <span className="ds-required" aria-hidden="true">*</span>
+              </legend>
+              <div style={{ display: 'grid', gap: '6px', marginTop: '8px' }}>
+                {inspectionChecklistOptions.map((option) => (
+                  <label
+                    key={option.code}
+                    htmlFor={`review-category-${option.code}`}
                     style={{
-                      marginBottom: '0.2rem',
-                      color: item.status === 'NO_CUMPLE' ? '#991b1b' : '#334155',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      fontSize: 'var(--ds-text-body-sm)',
+                      color: 'var(--ds-text)',
+                      cursor: 'pointer',
                     }}
                   >
-                    <strong>{inspectionCategoryLabel(item.code)}:</strong> {statusTag[item.status]}
-                    {item.detail ? ` — ${item.detail}` : ''}
-                  </li>
+                    <input
+                      id={`review-category-${option.code}`}
+                      type="checkbox"
+                      checked={observationCategories.includes(option.code)}
+                      onChange={() => toggleCategory(option.code)}
+                    />
+                    <span>
+                      {option.label} <span style={{ color: 'var(--ds-text-subtlest)' }}>({option.reference})</span>
+                    </span>
+                  </label>
                 ))}
-              </ul>
-            )}
-            {request.inspectionObservation && (
-              <p style={{ fontSize: '0.82rem', color: '#334155', marginTop: '0.35rem' }}>
-                <strong>Comentario técnico:</strong> {request.inspectionObservation}
-              </p>
-            )}
-          </section>
-        ) : (
-          <section style={noticeBoxStyle}>
-            <p style={{ fontSize: '0.82rem', color: '#92400e' }}>
-              Aún no se registra informe de inspección. Para aprobar este expediente primero debes asignar un inspector y esperar su resultado.
-            </p>
-          </section>
-        )}
-
-        {request.subsanationSubmittedAt && request.subsanationNote && (
-          <section style={subsanationBoxStyle}>
-            <h4 style={{ fontSize: '0.86rem', marginBottom: '0.3rem', color: '#0f766e' }}>
-              Subsanación enviada por el administrado (
-              {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(request.subsanationSubmittedAt))}
-              )
-            </h4>
-            <p style={{ fontSize: '0.82rem', color: '#1e293b' }}>{request.subsanationNote}</p>
-          </section>
-        )}
-
-        {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{error}</p>}
-
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '1rem' }}>
-            <label htmlFor="review-action-select" style={labelStyle}>Dictamen de la revisión</label>
-            <select
-              id="review-action-select"
-              value={action}
-              onChange={(e) => setAction(e.target.value)}
-              style={inputStyle}
-            >
-              {canApprove && <option value={RequestStatus.APROBADO}>APROBAR</option>}
-              <option value={RequestStatus.OBSERVADO}>OBSERVAR</option>
-              <option value={RequestStatus.RECHAZADO}>RECHAZAR</option>
-            </select>
-          </div>
-
-          {action !== RequestStatus.APROBADO && (
-            <>
-              <fieldset style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '0.7rem', marginBottom: '0.9rem' }}>
-                <legend style={{ ...labelStyle, padding: '0 0.35rem', marginBottom: 0 }}>
-                  Categorías observadas (Anexo 6a)
-                </legend>
-                <div style={{ display: 'grid', gap: '0.35rem', marginTop: '0.35rem' }}>
-                  {inspectionChecklistOptions.map((option) => (
-                    <label
-                      key={option.code}
-                      htmlFor={`review-category-${option.code}`}
-                      style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', color: '#1e293b' }}
-                    >
-                      <input
-                        id={`review-category-${option.code}`}
-                        type="checkbox"
-                        checked={observationCategories.includes(option.code)}
-                        onChange={() => toggleCategory(option.code)}
-                      />
-                      {option.label} ({option.reference})
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
-              <div style={{ marginBottom: '1.25rem' }}>
-                <label htmlFor="review-observation-text" style={labelStyle}>Observaciones técnicas / Sustento</label>
-                <textarea
-                  id="review-observation-text"
-                  required
-                  rows={4}
-                  value={observation}
-                  onChange={(e) => setObservation(e.target.value)}
-                  placeholder="Detalla qué debe subsanar el administrado o el sustento del rechazo..."
-                  style={{ ...inputStyle, fontFamily: 'inherit' }}
-                />
               </div>
-            </>
-          )}
+            </fieldset>
 
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={btnSecondaryStyle}>
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? 'Guardando...' : 'Emitir Dictamen'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+            <div className="ds-field" style={{ marginBottom: 0 }}>
+              <label htmlFor="review-observation-text" className="ds-label">
+                Observaciones técnicas / Sustento <span className="ds-required" aria-hidden="true">*</span>
+              </label>
+              <textarea
+                id="review-observation-text"
+                className="ds-textarea"
+                required
+                rows={4}
+                value={observation}
+                onChange={(e) => setObservation(e.target.value)}
+                placeholder="Detalla qué debe subsanar el administrado o el sustento del rechazo..."
+              />
+            </div>
+          </>
+        )}
+      </form>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
-};
-const inspectorBoxStyle: React.CSSProperties = {
-  marginBottom: '0.9rem', padding: '0.75rem', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#f8fafc',
-};
-const noticeBoxStyle: React.CSSProperties = {
-  marginBottom: '0.9rem', padding: '0.7rem', border: '1px solid #fde68a', borderRadius: '6px', background: '#fffbeb',
-};
-const subsanationBoxStyle: React.CSSProperties = {
-  marginBottom: '0.9rem', padding: '0.75rem', border: '1px solid #99f6e4', borderRadius: '6px', background: '#f0fdfa',
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' };
-const btnSecondaryStyle: React.CSSProperties = { padding: '0.6rem 1rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };

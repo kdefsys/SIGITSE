@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
 import type { InspectorOption } from '../types';
+import { AlertCircleIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
 interface Props {
@@ -80,14 +81,15 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
       subtitle="Selecciona al inspector técnico disponible para realizar la diligencia en campo."
       footer={
         <>
-          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={loading}>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
             Cancelar
           </button>
           <button
             type="submit"
             form="assign-inspector-form"
             disabled={loading || loadingInspectors || !inspectorId}
-            className="btn-primary"
+            className="ds-btn ds-btn-md ds-btn-primary"
+            aria-busy={loading}
           >
             {loading ? 'Asignando...' : 'Confirmar asignación'}
           </button>
@@ -95,14 +97,15 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
       }
     >
       {error && (
-        <div className="alert alert-error" role="alert">
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
           <span>{error}</span>
         </div>
       )}
 
       <form id="assign-inspector-form" onSubmit={handleSubmit}>
-        <div className="field" style={{ marginBottom: 0 }}>
-          <label htmlFor="assigned-inspector" className="field-label">
+        <div className="ds-field" style={{ marginBottom: 0 }}>
+          <label htmlFor="assigned-inspector" className="ds-label">
             Inspector disponible
           </label>
           <select
@@ -110,7 +113,7 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
             required
             value={inspectorId}
             onChange={(e) => setInspectorId(e.target.value)}
-            className="field-control"
+            className="ds-select"
             disabled={loadingInspectors || loading}
           >
             <option value="">{loadingInspectors ? 'Cargando inspectores...' : 'Selecciona un inspector'}</option>
@@ -122,10 +125,10 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
             ))}
           </select>
           {!loadingInspectors && inspectors.length > 0 && (
-            <p className="field-hint">Preseleccionado el inspector con menor carga activa.</p>
+            <span className="ds-helper">Preseleccionado el inspector con menor carga activa.</span>
           )}
           {!loadingInspectors && inspectors.length === 0 && (
-            <p className="field-error">No hay inspectores registrados en el sistema.</p>
+            <span className="ds-error-text">No hay inspectores registrados en el sistema.</span>
           )}
         </div>
       </form>

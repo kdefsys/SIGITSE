@@ -4,6 +4,8 @@ import { errorMessage } from '../api/error-message';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import { procedureCodeOptions, SIMULATED_PAYMENT_NOTICE } from '../itse-options';
 import type { ItseDocument, ItseRequest, Payment } from '../types';
+import { AlertCircleIcon } from './ui/Icons';
+import { Modal } from './ui/Modal';
 
 interface Props {
   request: ItseRequest | null;
@@ -130,133 +132,206 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
   };
 
   const hasSwornDeclaration = swornDocs.length > 0 || swornFile !== null;
+  const isBusy = busy !== null;
 
   return (
-    <div style={overlayStyle}>
-      <div className="card" role="dialog" aria-modal="true" style={{ width: '520px', maxWidth: 'calc(100vw - 2rem)', maxHeight: '90vh', overflowY: 'auto', background: '#fff' }}>
-        <h3 style={{ marginBottom: '0.4rem' }}>Pagar tasa y presentar solicitud #{request.id}</h3>
-        <p style={{ color: '#475569', fontSize: '0.88rem', marginBottom: '0.9rem' }}>
-          Riesgo clasificado: <strong>{request.riskLevel ?? 'No clasificado'}</strong>
-          {fee ? ` · ${fee.displayCode} · Tasa oficial S/ ${fee.amount.toFixed(2)}` : ''}
-        </p>
-        {request.riskCriterion && (
-          <p style={{ background: '#f1f5f9', padding: '0.65rem', borderRadius: '6px', fontSize: '0.84rem', marginBottom: '1rem' }}>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      busy={isBusy}
+      title={`Pagar tasa y presentar solicitud #${request.id}`}
+      subtitle={`Riesgo clasificado: ${request.riskLevel ?? 'No clasificado'}${fee ? ` · ${fee.displayCode} · Tasa oficial S/ ${fee.amount.toFixed(2)}` : ''}`}
+      footer={
+        <>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={isBusy}>
+            Cerrar
+          </button>
+          <button
+            type="button"
+            className="ds-btn ds-btn-md ds-btn-primary"
+            disabled={isBusy || !activePayment || !hasSwornDeclaration}
+            aria-busy={busy === 'submit'}
+            onClick={() => void submitRequest()}
+          >
+            {busy === 'submit' ? 'Presentando...' : 'Presentar solicitud'}
+          </button>
+        </>
+      }
+    >
+      {request.riskCriterion && (
+        <div className="ds-banner ds-banner-info">
+          <span>
             <strong>Sustento (Anexo 3):</strong> {request.riskCriterion}
-          </p>
-        )}
-        {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.8rem' }}>{error}</p>}
+          </span>
+        </div>
+      )}
 
-        <section style={boxStyle}>
-          <h4 style={{ marginBottom: '0.35rem' }}>1. Pago simulado por derecho de trámite</h4>
-          <p style={{ color: '#0f766e', fontSize: '0.84rem', fontWeight: 600, marginBottom: '0.6rem' }}>
-            {SIMULATED_PAYMENT_NOTICE}
-          </p>
-          {activePayment ? (
-            <div style={{ fontSize: '0.88rem' }}>
-              <p>
-                <strong>Pago registrado:</strong> <strong>{activePayment.receiptNumber}</strong> · S/ {activePayment.amount.toFixed(2)} · {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(activePayment.paymentDate))}
-              </p>
-              {annullingId === activePayment.id ? (
-                <div style={{ marginTop: '0.6rem' }}>
-                  <label htmlFor="complete-annul-reason" style={labelStyle}>Motivo de anulación</label>
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <section
+        style={{
+          marginBottom: 'var(--ds-space-200)',
+          padding: 'var(--ds-space-200)',
+          border: '1px solid var(--ds-border)',
+          borderRadius: 'var(--ds-radius-md)',
+          background: 'var(--ds-surface-subtle)',
+        }}
+      >
+        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '4px', color: 'var(--ds-text)' }}>
+          1. Pago simulado por derecho de trámite
+        </h4>
+        <p style={{ color: 'var(--ds-text-success)', fontSize: 'var(--ds-text-body-sm)', fontWeight: 600, marginBottom: '10px' }}>
+          {SIMULATED_PAYMENT_NOTICE}
+        </p>
+
+        {activePayment ? (
+          <div style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text)' }}>
+            <p>
+              <strong>Pago registrado:</strong>{' '}
+              <span className="mono">{activePayment.receiptNumber}</span> · S/ {activePayment.amount.toFixed(2)} ·{' '}
+              {new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' }).format(
+                new Date(activePayment.paymentDate),
+              )}
+            </p>
+            {annullingId === activePayment.id ? (
+              <div style={{ marginTop: '12px' }}>
+                <div className="ds-field" style={{ marginBottom: '8px' }}>
+                  <label htmlFor="complete-annul-reason" className="ds-label">
+                    Motivo de anulación
+                  </label>
                   <input
                     id="complete-annul-reason"
+                    className="ds-input"
                     value={annulReason}
                     onChange={(event) => setAnnulReason(event.target.value)}
                     placeholder="Indica por qué anulas este pago simulado"
-                    style={inputStyle}
                   />
-                  <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                    <button type="button" onClick={() => { setAnnullingId(null); setAnnulReason(''); }} style={secondaryStyle}>Cancelar</button>
-                    <button type="button" disabled={busy !== null} onClick={() => void confirmAnnul(activePayment.id)} style={{ ...secondaryStyle, background: '#fee2e2', color: '#991b1b' }}>
-                      {busy === 'annul' ? 'Anulando...' : 'Confirmar anulación'}
-                    </button>
-                  </div>
                 </div>
-              ) : (
-                <button type="button" onClick={() => setAnnullingId(activePayment.id)} style={{ ...secondaryStyle, marginTop: '0.5rem' }}>
-                  Anular pago
-                </button>
-              )}
-            </div>
-          ) : (
-            <div>
-              <p style={{ fontSize: '0.84rem', color: '#475569', marginBottom: '0.6rem' }}>
-                El sistema generará automáticamente el número de operación simulada y la fecha de hoy.
-              </p>
-              <button type="button" className="btn-primary" disabled={busy !== null || !fee} onClick={() => void simulatePayment()}>
-                {busy === 'pay' ? 'Simulando pago...' : `Simular pago (S/ ${fee ? fee.amount.toFixed(2) : '0.00'})`}
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn-sm ds-btn-secondary"
+                    onClick={() => {
+                      setAnnullingId(null);
+                      setAnnulReason('');
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn-sm ds-btn-danger"
+                    disabled={isBusy}
+                    onClick={() => void confirmAnnul(activePayment.id)}
+                  >
+                    {busy === 'annul' ? 'Anulando...' : 'Confirmar anulación'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="ds-btn ds-btn-sm ds-btn-secondary"
+                style={{ marginTop: '10px' }}
+                onClick={() => setAnnullingId(activePayment.id)}
+              >
+                Anular pago
               </button>
-            </div>
-          )}
-          {annulledPayments.length > 0 && (
-            <ul style={{ margin: '0.6rem 0 0', paddingLeft: '1.1rem', fontSize: '0.8rem', color: '#64748b' }}>
-              {annulledPayments.map((item) => (
-                <li key={item.id}>{item.receiptNumber} · S/ {item.amount.toFixed(2)} — Anulado: {item.annulmentReason}</li>
-              ))}
-            </ul>
-          )}
-        </section>
-
-        <section style={boxStyle}>
-          <h4 style={{ marginBottom: '0.35rem' }}>2. Declaración Jurada (Anexo 4 · PDF)</h4>
-          <div style={{ marginBottom: '0.6rem' }}>
-            <button type="button" disabled={busy !== null} onClick={() => void downloadAnnex4()} style={secondaryStyle}>
-              {busy === 'format' ? 'Descargando...' : 'Descargar formato oficial (Anexo 4 · PDF)'}
+            )}
+          </div>
+        ) : (
+          <div>
+            <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginBottom: '10px' }}>
+              El sistema generará automáticamente el número de operación simulada y la fecha de hoy.
+            </p>
+            <button
+              type="button"
+              className="ds-btn ds-btn-md ds-btn-primary"
+              disabled={isBusy || !fee}
+              onClick={() => void simulatePayment()}
+            >
+              {busy === 'pay' ? 'Simulando pago...' : `Simular pago (S/ ${fee ? fee.amount.toFixed(2) : '0.00'})`}
             </button>
           </div>
-          {swornDocs.length > 0 && (
-            <p style={{ fontSize: '0.84rem', color: '#0f766e', marginBottom: '0.5rem' }}>
-              Adjunta: <strong>{swornDocs[0].originalName}</strong> ({(swornDocs[0].size / 1024).toFixed(1)} KB)
-            </p>
-          )}
-          <label htmlFor="complete-sworn-file" style={labelStyle}>
+        )}
+
+        {annulledPayments.length > 0 && (
+          <ul style={{ margin: '10px 0 0', paddingLeft: '1.15rem', fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
+            {annulledPayments.map((item) => (
+              <li key={item.id}>
+                <span className="mono">{item.receiptNumber}</span> · S/ {item.amount.toFixed(2)} — Anulado: {item.annulmentReason}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section
+        style={{
+          marginBottom: 'var(--ds-space-200)',
+          padding: 'var(--ds-space-200)',
+          border: '1px solid var(--ds-border)',
+          borderRadius: 'var(--ds-radius-md)',
+          background: 'var(--ds-surface-subtle)',
+        }}
+      >
+        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '8px', color: 'var(--ds-text)' }}>
+          2. Declaración Jurada (Anexo 4 · PDF)
+        </h4>
+        <div style={{ marginBottom: '12px' }}>
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-secondary"
+            disabled={isBusy}
+            onClick={() => void downloadAnnex4()}
+          >
+            {busy === 'format' ? 'Descargando...' : 'Descargar formato oficial (Anexo 4 · PDF)'}
+          </button>
+        </div>
+
+        {swornDocs.length > 0 && (
+          <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-success)', marginBottom: '8px' }}>
+            Adjunta: <strong>{swornDocs[0].originalName}</strong> ({(swornDocs[0].size / 1024).toFixed(1)} KB)
+          </p>
+        )}
+
+        <div className="ds-field" style={{ marginBottom: 0 }}>
+          <label htmlFor="complete-sworn-file" className="ds-label">
             {swornDocs.length > 0 ? 'Reemplazar o adjuntar otro PDF (opcional)' : 'Adjuntar Declaración Jurada firmada (PDF)'}
           </label>
           <input
             id="complete-sworn-file"
+            className="ds-input"
+            style={{ paddingTop: '7px', paddingBottom: '7px' }}
             type="file"
             accept=".pdf,application/pdf"
             onChange={(event) => {
               setSwornFile(event.target.files?.[0] ?? null);
               setError('');
             }}
-            style={inputStyle}
           />
-        </section>
+        </div>
+      </section>
 
-        <p style={{ color: '#64748b', fontSize: '0.78rem', marginBottom: '0.85rem' }}>{ACADEMIC_WATERMARK}</p>
-        {(!activePayment || !hasSwornDeclaration) && (
-          <div role="status" style={{ marginBottom: '0.9rem', padding: '0.7rem 0.85rem', borderRadius: '6px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: '0.83rem' }}>
+      {(!activePayment || !hasSwornDeclaration) && (
+        <div className="ds-banner ds-banner-warning" role="status">
+          <div>
             <strong>Requisitos pendientes para presentar:</strong>
-            <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.15rem' }}>
+            <ul style={{ margin: '4px 0 0', paddingLeft: '1.15rem' }}>
               {!activePayment && <li>Falta simular el pago de la tasa oficial.</li>}
               {!hasSwornDeclaration && <li>Falta adjuntar la Declaración Jurada firmada (Anexo 4 · PDF).</li>}
             </ul>
           </div>
-        )}
-        <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          <button type="button" onClick={onClose} style={secondaryStyle}>Cerrar</button>
-          <button
-            type="button"
-            className="btn-primary"
-            disabled={busy !== null || !activePayment || !hasSwornDeclaration}
-            onClick={() => void submitRequest()}
-          >
-            {busy === 'submit' ? 'Presentando...' : 'Presentar solicitud'}
-          </button>
         </div>
-      </div>
-    </div>
+      )}
+
+      <p style={{ color: 'var(--ds-text-subtlest)', fontSize: 'var(--ds-text-label)' }}>{ACADEMIC_WATERMARK}</p>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
-};
-const boxStyle: React.CSSProperties = {
-  marginBottom: '1rem', padding: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '8px', background: '#f8fafc',
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.35rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1' };
-const secondaryStyle: React.CSSProperties = { padding: '0.55rem 0.9rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };

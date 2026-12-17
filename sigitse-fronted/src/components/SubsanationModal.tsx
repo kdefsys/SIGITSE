@@ -3,6 +3,8 @@ import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
 import { inspectionCategoryLabel } from '../inspection-checklist-options';
 import type { ItseDocument, ItseRequest } from '../types';
+import { AlertCircleIcon } from './ui/Icons';
+import { Modal } from './ui/Modal';
 
 interface Props {
   request: ItseRequest | null;
@@ -77,39 +79,49 @@ export const SubsanationModal: React.FC<Props> = ({ request, isOpen, onClose, on
   };
 
   return (
-    <div style={overlayStyle}>
-      <div
-        className="card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="subsanation-modal-title"
-        style={{ width: '560px', maxWidth: 'calc(100vw - 2rem)', maxHeight: '90vh', overflowY: 'auto', background: '#fff' }}
-      >
-        <h3 id="subsanation-modal-title" style={{ marginBottom: '0.35rem' }}>
-          Subsanar observaciones · Expediente #{request.id}
-        </h3>
-        <p style={{ color: '#475569', fontSize: '0.85rem', marginBottom: '0.9rem' }}>
-          {request.title} · Al enviar la subsanación el expediente volverá a revisión para verificación municipal.
-        </p>
-
-        <section style={obsBoxStyle}>
-          <h4 style={{ fontSize: '0.88rem', marginBottom: '0.4rem', color: '#9a3412' }}>
-            Observaciones formuladas en el dictamen
-          </h4>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="md"
+      busy={loading}
+      title={`Subsanar observaciones · Expediente #${request.id}`}
+      subtitle={`${request.title} · Al enviar la subsanación el expediente volverá a revisión municipal.`}
+      footer={
+        <>
+          <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="subsanation-modal-form"
+            className="ds-btn ds-btn-md ds-btn-primary"
+            disabled={loading}
+            aria-busy={loading}
+          >
+            {loading ? 'Enviando...' : 'Enviar subsanación'}
+          </button>
+        </>
+      }
+    >
+      <div className="ds-banner ds-banner-warning">
+        <div style={{ width: '100%' }}>
+          <strong style={{ display: 'block', marginBottom: '4px' }}>Observaciones formuladas en el dictamen</strong>
           {request.reviewCategories && request.reviewCategories.length > 0 && (
-            <ul style={{ margin: '0 0 0.45rem', paddingLeft: '1.1rem', fontSize: '0.82rem', color: '#334155' }}>
+            <ul style={{ margin: '0 0 6px', paddingLeft: '1.15rem' }}>
               {request.reviewCategories.map((code) => (
                 <li key={code}>{inspectionCategoryLabel(code)}</li>
               ))}
             </ul>
           )}
-          <p style={{ fontSize: '0.83rem', color: '#1e293b', whiteSpace: 'pre-wrap' }}>
+          <p style={{ whiteSpace: 'pre-wrap' }}>
             {request.reviewObservation || 'Revisa el historial y el acta de inspección para ver los motivos observados.'}
           </p>
           {nonConformingItems.length > 0 && (
-            <div style={{ marginTop: '0.55rem', borderTop: '1px solid #fed7aa', paddingTop: '0.5rem' }}>
-              <strong style={{ fontSize: '0.8rem', color: '#991b1b' }}>Hallazgos en inspección (Anexo 6a):</strong>
-              <ul style={{ margin: '0.3rem 0 0', paddingLeft: '1.1rem', fontSize: '0.8rem', color: '#7f1d1d' }}>
+            <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid #f5cd47' }}>
+              <strong style={{ display: 'block', color: 'var(--ds-text-danger)', marginBottom: '4px' }}>
+                Hallazgos en inspección (Anexo 6a):
+              </strong>
+              <ul style={{ margin: 0, paddingLeft: '1.15rem', color: 'var(--ds-text-danger)' }}>
                 {nonConformingItems.map((item) => (
                   <li key={item.code}>
                     <strong>{inspectionCategoryLabel(item.code)}:</strong> {item.detail ?? 'No cumple'}
@@ -118,67 +130,67 @@ export const SubsanationModal: React.FC<Props> = ({ request, isOpen, onClose, on
               </ul>
             </div>
           )}
-        </section>
+        </div>
+      </div>
 
-        {error && <p role="alert" style={{ color: '#b91c1c', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{error}</p>}
+      {error && (
+        <div className="ds-banner ds-banner-danger" role="alert">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>{error}</span>
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '0.9rem' }}>
-            <label htmlFor="subsanation-note" style={labelStyle}>
-              Detalle de la subsanación realizada
-            </label>
-            <textarea
-              id="subsanation-note"
-              required
-              rows={4}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-              placeholder="Explica las correcciones realizadas por cada observación (ej. recarga de extintor, señalización fotoluminiscente, tablero eléctrico)..."
-              style={{ ...inputStyle, fontFamily: 'inherit' }}
-            />
-          </div>
+      <form id="subsanation-modal-form" onSubmit={handleSubmit}>
+        <div className="ds-field">
+          <label htmlFor="subsanation-note" className="ds-label">
+            Detalle de la subsanación realizada <span className="ds-required" aria-hidden="true">*</span>
+          </label>
+          <textarea
+            id="subsanation-note"
+            className="ds-textarea"
+            required
+            rows={4}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="Explica las correcciones realizadas por cada observación (ej. recarga de extintor, señalización fotoluminiscente, tablero eléctrico)..."
+          />
+        </div>
 
-          <div style={{ marginBottom: '1rem', padding: '0.75rem', border: '1px solid #e2e8f0', borderRadius: '6px', background: '#f8fafc' }}>
-            <label htmlFor="subsanation-evidence-file" style={labelStyle}>
+        <div
+          style={{
+            padding: 'var(--ds-space-150)',
+            border: '1px solid var(--ds-border)',
+            borderRadius: 'var(--ds-radius-md)',
+            background: 'var(--ds-surface-subtle)',
+          }}
+        >
+          <div className="ds-field" style={{ marginBottom: 0 }}>
+            <label htmlFor="subsanation-evidence-file" className="ds-label">
               Evidencia de levantamiento (opcional · PDF, PNG o JPG hasta 10 MB)
             </label>
             <input
               id="subsanation-evidence-file"
+              className="ds-input"
+              style={{ paddingTop: '7px', paddingBottom: '7px' }}
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
               onChange={(event) => {
                 setEvidenceFile(event.target.files?.[0] ?? null);
                 setError('');
               }}
-              style={inputStyle}
             />
-            {uploadedDocs.length > 0 && (
-              <ul style={{ margin: '0.5rem 0 0', paddingLeft: '1.1rem', fontSize: '0.79rem', color: '#334155' }}>
-                {uploadedDocs.map((doc) => (
-                  <li key={doc.id}>{doc.originalName} ({(doc.size / 1024).toFixed(1)} KB)</li>
-                ))}
-              </ul>
-            )}
           </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={secondaryStyle}>Cancelar</button>
-            <button type="submit" disabled={loading} className="btn-primary">
-              {loading ? 'Enviando...' : 'Enviar subsanación'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+          {uploadedDocs.length > 0 && (
+            <ul style={{ margin: '10px 0 0', paddingLeft: '1.15rem', fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtle)' }}>
+              {uploadedDocs.map((doc) => (
+                <li key={doc.id}>
+                  {doc.originalName} ({(doc.size / 1024).toFixed(1)} KB)
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </form>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000,
-};
-const obsBoxStyle: React.CSSProperties = {
-  marginBottom: '0.9rem', padding: '0.75rem', border: '1px solid #fdba74', borderRadius: '6px', background: '#fff7ed',
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.55rem', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' };
-const secondaryStyle: React.CSSProperties = { padding: '0.6rem 1rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };
