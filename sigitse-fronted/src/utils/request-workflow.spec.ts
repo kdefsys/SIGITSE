@@ -3,9 +3,12 @@ import { RequestStatus, type ItseRequest } from '../types';
 import {
   computeOperatorFilterCounts,
   filterOperatorRequests,
+  formatShortDate,
   getWorkflowProgress,
   isRequestOverdue,
   isValidEmail,
+  RISK_LABELS,
+  STATUS_LABELS,
 } from './request-workflow';
 
 function makeRequest(overrides: Partial<ItseRequest> = {}): ItseRequest {
@@ -200,10 +203,23 @@ describe('Operator filtering and counts', () => {
 
   it('filters by bucket and searches case-insensitively by id, title, business, applicant, and RUC', () => {
     expect(filterOperatorRequests(sample, 'POR_CLASIFICAR', '', '2026-12-16').map((r) => r.id)).toEqual([1]);
+    expect(filterOperatorRequests(sample, 'POR_ASIGNAR', '', '2026-12-16').map((r) => r.id)).toEqual([2]);
     expect(filterOperatorRequests(sample, 'LISTOS_DICTAMEN', '', '2026-12-16').map((r) => r.id)).toEqual([3]);
+    expect(filterOperatorRequests(sample, 'OBSERVADOS', '', '2026-12-16').map((r) => r.id)).toEqual([4]);
     expect(filterOperatorRequests(sample, 'VENCIDOS', '', '2026-12-16').map((r) => r.id)).toEqual([2, 4]);
     expect(filterOperatorRequests(sample, 'ALL', '#3', '2026-12-16').map((r) => r.id)).toEqual([3]);
     expect(filterOperatorRequests(sample, 'ALL', '20111222333', '2026-12-16').map((r) => r.id)).toEqual([1]);
     expect(filterOperatorRequests(sample, 'ALL', 'maría pérez', '2026-12-16')).toHaveLength(5);
+  });
+
+  it('formats UTC dates and exposes complete status and risk labels', () => {
+    expect(formatShortDate('2026-12-30T00:00:00.000Z')).toContain('2026');
+    expect(Object.keys(STATUS_LABELS).sort()).toEqual(Object.values(RequestStatus).sort());
+    expect(RISK_LABELS).toEqual({
+      BAJO: 'Riesgo Bajo',
+      MEDIO: 'Riesgo Medio',
+      ALTO: 'Riesgo Alto',
+      MUY_ALTO: 'Riesgo Muy Alto',
+    });
   });
 });
