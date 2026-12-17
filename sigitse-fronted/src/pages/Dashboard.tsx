@@ -5,6 +5,7 @@ import api from '../api/axios';
 import { Role } from '../types';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
+import { formatShortDate, isRequestOverdue } from '../utils/request-workflow';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
@@ -16,30 +17,32 @@ import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailModal } from '../components/RequestDetailModal';
 import { MyProfile } from '../components/MyProfile';
 import { CitizenRequestsView } from '../components/CitizenRequestsView';
+import { FuncionarioInboxView } from '../components/FuncionarioInboxView';
+import {
+  FileEditIcon,
+  FileTextIcon,
+  LogOutIcon,
+  MenuIcon,
+  PlusIcon,
+  ShieldIcon,
+  UserIcon,
+  UsersIcon,
+} from '../components/ui/Icons';
+import { StatusBadge } from '../components/ui/StatusBadge';
 
-function formatDueDate(value: string) {
-  return new Intl.DateTimeFormat('es-PE', {
-    dateStyle: 'medium',
-    timeZone: 'UTC',
-  }).format(new Date(value.slice(0, 10) + 'T00:00:00.000Z'));
-}
-
-function isOverdue(value: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'America/Lima',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const today = `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-${parts.find((part) => part.type === 'day')?.value}`;
-  return today > value.slice(0, 10);
-}
+const ROLE_LABELS: Record<User['role'], string> = {
+  [Role.ADMINISTRADO]: 'Administrado',
+  [Role.INSPECTOR]: 'Inspector',
+  [Role.FUNCIONARIO]: 'Funcionario',
+  [Role.ADMIN]: 'Administrador',
+};
 
 export const Dashboard: React.FC = () => {
   const { user, logout, updateUser } = useAuth();
   const [activeView, setActiveView] = useState<'requests' | 'drafts' | 'users' | 'profile'>(
     user?.role === Role.ADMIN ? 'users' : 'requests',
   );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [requests, setRequests] = useState<ItseRequest[]>([]);
   const [drafts, setDrafts] = useState<ItseRequest[]>([]);
   const [draftsError, setDraftsError] = useState('');
@@ -54,7 +57,6 @@ export const Dashboard: React.FC = () => {
   const [profileError, setProfileError] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
 
-  // Estados para abrir modales
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
   const [selectedClassifyRequest, setSelectedClassifyRequest] = useState<ItseRequest | null>(null);
@@ -65,10 +67,11 @@ export const Dashboard: React.FC = () => {
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
 
-  const fetchRequests = async () => {
+  const fetchRequests = async (notice?: string) => {
+    if (notice) setActionNotice(notice);
     setRequestsError('');
     try {
-      const response = await api.get('/itse');
+      const response = await api.get<ItseRequest[]>('/itse');
       setRequests(response.data);
     } catch (err) {
       console.error('Error al cargar solicitudes', err);
@@ -88,9 +91,7 @@ export const Dashboard: React.FC = () => {
         ? error.response?.data?.message
         : undefined;
       setDraftsError(
-        Array.isArray(message)
-          ? message.join('. ')
-          : (message ?? 'No se pudieron cargar los borradores.'),
+        Array.isArray(message) ? message.join('. ') : (message ?? 'No se pudieron cargar los borradores.'),
       );
     }
   };
@@ -127,12 +128,16 @@ export const Dashboard: React.FC = () => {
           }
         }
       } catch (error) {
-        if (active) {
-          if (user?.role === Role.ADMIN) setUsersError('No se pudo cargar la lista de usuarios.');
-          else if (user?.role === Role.ADMINISTRADO) {
+        if (!active) return;
+        if (user?.role === Role.ADMIN) {
+          setUsersError('No se pudo cargar la lista de usuarios.');
+        } else {
+          setRequestsError('No se pudieron cargar los expedientes.');
+          if (user?.role === Role.ADMINISTRADO) {
             setDraftsError('No se pudieron cargar los borradores.');
-          } else console.error('Error al cargar solicitudes', error);
+          }
         }
+        console.error('Error al cargar datos iniciales', error);
       } finally {
         if (active) setLoading(false);
       }
@@ -154,9 +159,7 @@ export const Dashboard: React.FC = () => {
       if (isAxiosError<{ message?: string | string[] }>(error)) {
         const message = error.response?.data?.message;
         setUsersError(
-          Array.isArray(message)
-            ? message.join('. ')
-            : (message ?? 'No se pudo cargar la lista de usuarios.'),
+          Array.isArray(message) ? message.join('. ') : (message ?? 'No se pudo cargar la lista de usuarios.'),
         );
       } else {
         setUsersError('No se pudo cargar la lista de usuarios.');
@@ -173,9 +176,7 @@ export const Dashboard: React.FC = () => {
     try {
       const response = await api.patch<AdminUser>(`/admin/users/${target.id}/role`, { role });
       setUsers((currentUsers) =>
-        currentUsers.map((currentUser) =>
-          currentUser.id === target.id ? response.data : currentUser,
-        ),
+        currentUsers.map((currentUser) => (currentUser.id === target.id ? response.data : currentUser)),
       );
       setUsersNotice('El cambio se aplica de inmediato; recarga o inicia sesión nuevamente para actualizar el panel.');
     } catch (error) {
@@ -191,16 +192,21 @@ export const Dashboard: React.FC = () => {
     }
   };
 
-  const openUsers = () => {
-    setActiveView('users');
-    void fetchUsers();
+  const switchView = (view: 'requests' | 'drafts' | 'users' | 'profile') => {
+    setActiveView(view);
+    setMobileMenuOpen(false);
+    if (view === 'users') void fetchUsers();
+    if (view === 'profile') void fetchProfile();
   };
 
-  const profileComplete = Boolean(profile?.documentType && profile.documentNumber && profile.address && profile.phone && profile.phoneCountry);
+  const profileComplete = Boolean(
+    profile?.documentType && profile.documentNumber && profile.address && profile.phone && profile.phoneCountry,
+  );
+
   const openNewDraft = () => {
     if (!profileComplete) {
-      setActiveView('profile');
-      setProfileError('Completa tus datos en Mi cuenta antes de crear una solicitud.');
+      switchView('profile');
+      setProfileError('Completa tus datos en «Mi cuenta» antes de crear una solicitud.');
       return;
     }
     setSelectedDraft(null);
@@ -210,50 +216,70 @@ export const Dashboard: React.FC = () => {
   const saveProfile = (nextProfile: ApplicantProfile) => {
     setProfile(nextProfile);
     setProfileError('');
+    setActionNotice('Datos personales actualizados.');
     if (user) updateUser({ ...user, name: nextProfile.name });
   };
 
-  const statusLabels: Record<string, string> = {
-    BORRADOR: 'Borrador',
-    POR_CLASIFICAR: 'Por clasificar',
-    PENDIENTE_PAGO: 'Pendiente de pago',
-    PENDIENTE: 'Pendiente',
-    EN_REVISION: 'En revisión',
-    OBSERVADO: 'Observado',
-    APROBADO: 'Aprobado',
-    RECHAZADO: 'Rechazado',
-  };
+  const pageTitle =
+    activeView === 'users'
+      ? 'Gestión de usuarios'
+      : activeView === 'drafts'
+        ? 'Mis borradores'
+        : activeView === 'profile'
+          ? 'Mi cuenta'
+          : user?.role === Role.FUNCIONARIO
+            ? 'Bandeja de expedientes ITSE'
+            : user?.role === Role.ADMINISTRADO
+              ? 'Mis trámites ITSE'
+              : 'Inspecciones asignadas';
 
-  const roleLabels: Record<User['role'], string> = {
-    [Role.ADMINISTRADO]: 'Administrado',
-    [Role.INSPECTOR]: 'Inspector',
-    [Role.FUNCIONARIO]: 'Funcionario',
-    [Role.ADMIN]: 'Administrador',
-  };
+  const pageSubtitle =
+    activeView === 'users'
+      ? 'Consulta las cuentas registradas y administra sus roles.'
+      : activeView === 'drafts'
+        ? 'Continúa completando tus solicitudes antes de enviarlas a clasificación de riesgo.'
+        : activeView === 'profile'
+          ? 'Consulta y actualiza tus datos personales de contacto.'
+          : user?.role === Role.FUNCIONARIO
+            ? 'Clasifica riesgos (Anexo 3), asigna inspectores y emite dictámenes dentro del plazo legal.'
+            : user?.role === Role.ADMINISTRADO
+              ? 'Sigue el estado paso a paso de tus solicitudes en la Municipalidad Distrital de San Miguel.'
+              : 'Registra el acta de verificación (Anexo 6a) de tus inspecciones asignadas.';
 
   return (
-    <div className="dashboard-layout">
-      {/* Sidebar */}
-      <aside className="sidebar">
-        <h2>SIGITSE Panel</h2>
-        <div style={{ marginBottom: '2rem', fontSize: '0.85rem', color: '#94a3b8' }}>
-          <p>
-            <strong>Usuario:</strong> {user?.email}
-          </p>
-          <p>
-            <strong>Rol:</strong> <span style={{ color: '#38bdf8' }}>{user?.role}</span>
-          </p>
+    <div className="app-shell">
+      {mobileMenuOpen && (
+        <div className="app-sidebar-backdrop" onClick={() => setMobileMenuOpen(false)} aria-hidden="true" />
+      )}
+
+      <aside className={`app-sidebar ${mobileMenuOpen ? 'app-sidebar-open' : ''}`} aria-label="Navegación principal">
+        <div className="app-brand">
+          <span className="app-brand-mark">
+            <ShieldIcon />
+          </span>
+          <div>
+            <div className="app-brand-title">SIGITSE</div>
+            <div className="app-brand-subtitle">San Miguel · ITSE</div>
+          </div>
         </div>
 
-        <nav style={{ flex: 1 }}>
-          <ul style={{ listStyle: 'none' }}>
+        <div className="app-account-box">
+          <div className="app-account-email">{user?.email}</div>
+          <span className="app-account-role">{user ? ROLE_LABELS[user.role] : ''}</span>
+        </div>
+
+        <nav className="app-nav">
+          <ul>
             {user?.role !== Role.ADMIN && user?.role !== Role.ADMINISTRADO && (
               <li>
                 <button
-                  className={`sidebar-link${activeView === 'requests' ? ' sidebar-link-active' : ''}`}
-                  onClick={() => setActiveView('requests')}
+                  type="button"
+                  className={`app-nav-link ${activeView === 'requests' ? 'app-nav-link-active' : ''}`}
+                  onClick={() => switchView('requests')}
                 >
-                  <span aria-hidden="true">▤</span> Solicitudes ITSE
+                  <FileTextIcon />
+                  <span>Solicitudes ITSE</span>
+                  {requests.length > 0 && <span className="app-nav-badge">{requests.length}</span>}
                 </button>
               </li>
             )}
@@ -261,18 +287,24 @@ export const Dashboard: React.FC = () => {
               <>
                 <li>
                   <button
-                    className={`sidebar-link${activeView === 'requests' ? ' sidebar-link-active' : ''}`}
-                    onClick={() => setActiveView('requests')}
+                    type="button"
+                    className={`app-nav-link ${activeView === 'requests' ? 'app-nav-link-active' : ''}`}
+                    onClick={() => switchView('requests')}
                   >
-                    <span aria-hidden="true">▤</span> Mis solicitudes
+                    <FileTextIcon />
+                    <span>Mis solicitudes</span>
+                    {requests.length > 0 && <span className="app-nav-badge">{requests.length}</span>}
                   </button>
                 </li>
                 <li>
                   <button
-                    className={`sidebar-link${activeView === 'drafts' ? ' sidebar-link-active' : ''}`}
-                    onClick={() => setActiveView('drafts')}
+                    type="button"
+                    className={`app-nav-link ${activeView === 'drafts' ? 'app-nav-link-active' : ''}`}
+                    onClick={() => switchView('drafts')}
                   >
-                    <span aria-hidden="true">▧</span> Mis borradores{drafts.length > 0 ? ` (${drafts.length})` : ''}
+                    <FileEditIcon />
+                    <span>Mis borradores</span>
+                    {drafts.length > 0 && <span className="app-nav-badge">{drafts.length}</span>}
                   </button>
                 </li>
               </>
@@ -280,429 +312,323 @@ export const Dashboard: React.FC = () => {
             {user?.role === Role.ADMIN && (
               <li>
                 <button
-                  className={`sidebar-link${activeView === 'users' ? ' sidebar-link-active' : ''}`}
-                  onClick={openUsers}
+                  type="button"
+                  className={`app-nav-link ${activeView === 'users' ? 'app-nav-link-active' : ''}`}
+                  onClick={() => switchView('users')}
                 >
-                  <span aria-hidden="true">♙</span> Gestión de usuarios
+                  <UsersIcon />
+                  <span>Gestión de usuarios</span>
                 </button>
               </li>
             )}
             <li>
               <button
-                className={`sidebar-link${activeView === 'profile' ? ' sidebar-link-active' : ''}`}
-                onClick={() => { setActiveView('profile'); void fetchProfile(); }}
+                type="button"
+                className={`app-nav-link ${activeView === 'profile' ? 'app-nav-link-active' : ''}`}
+                onClick={() => switchView('profile')}
               >
-                <span aria-hidden="true">♙</span> Mi cuenta
+                <UserIcon />
+                <span>Mi cuenta</span>
               </button>
             </li>
           </ul>
         </nav>
 
-        <p style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: '0.75rem', lineHeight: 1.35 }}>
-          {ACADEMIC_WATERMARK}
-        </p>
-        <button
-          onClick={logout}
-          style={{
-            background: '#ef4444',
-            color: '#fff',
-            border: 'none',
-            padding: '0.6rem',
-            borderRadius: '6px',
-            cursor: 'pointer',
-            fontWeight: 600,
-          }}
-        >
-          Cerrar Sesión
-        </button>
+        <div className="app-sidebar-footer">
+          <p className="app-academic-note">{ACADEMIC_WATERMARK}</p>
+          <button type="button" className="app-logout-btn" onClick={logout}>
+            <LogOutIcon /> Cerrar sesión
+          </button>
+        </div>
       </aside>
 
-      {/* Main Content */}
-      <main className="main-content">
-        <header style={{ marginBottom: '2rem' }}>
-          <h1 style={{ fontSize: '1.75rem', color: '#0f172a' }}>
-            {activeView === 'users'
-              ? 'Gestión de usuarios'
-              : activeView === 'drafts'
-                ? 'Mis borradores'
-                : activeView === 'profile'
-                  ? 'Mi cuenta'
-                : 'Panel de Control'}
-          </h1>
-          <p style={{ color: '#64748b' }}>
-            {activeView === 'users'
-              ? 'Consulta las cuentas registradas y administra sus roles.'
-              : activeView === 'drafts'
-                ? 'Continúa editando tus solicitudes y preséntalas cuando estén listas.'
-                : activeView === 'profile'
-                  ? 'Consulta y actualiza tus datos personales.'
-                : 'Gestión Integrada de Inspecciones Técnicas de Seguridad en Edificaciones'}
-          </p>
-        </header>
-
-        {actionNotice && (
-          <div className="alert alert-success" role="status">
-            <span>{actionNotice}</span>
-            <button type="button" className="btn btn-subtle btn-sm" onClick={() => setActionNotice('')}>
-              Ocultar
-            </button>
+      <div className="app-content-wrap">
+        <div className="app-mobile-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <ShieldIcon size={18} />
+            <strong style={{ fontSize: '0.98rem' }}>SIGITSE · San Miguel</strong>
           </div>
-        )}
+          <button
+            type="button"
+            className="app-mobile-menu-btn"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((open) => !open)}
+          >
+            <MenuIcon size={16} /> Menú
+          </button>
+        </div>
 
-        {activeView === 'profile' ? (
-          <>
-            {profileError && <p role="alert" style={{ color: '#b91c1c' }}>{profileError}</p>}
-            <MyProfile profile={profile} onSaved={saveProfile} />
-          </>
-        ) : activeView === 'users' && user?.role === Role.ADMIN ? (
-          <section className="card users-card">
-            <div className="users-card-heading">
-              <div>
-                <h2>Cuentas registradas</h2>
-                <p>Los nuevos registros comienzan con el rol Administrado.</p>
-              </div>
-              <span className="users-count">{users.length} usuarios</span>
+        <main className="app-main">
+          <header className="app-header">
+            <div>
+              <h1>{pageTitle}</h1>
+              <p>{pageSubtitle}</p>
             </div>
+            {user?.role === Role.ADMINISTRADO && (activeView === 'requests' || activeView === 'drafts') && (
+              <button type="button" className="btn-primary" onClick={openNewDraft}>
+                <PlusIcon /> Nuevo borrador
+              </button>
+            )}
+          </header>
 
-            {usersError && (
-              <p className="users-error" role="alert">
-                {usersError}
-              </p>
-            )}
-            {usersNotice && (
-              <p role="status" style={{ color: '#0f766e', marginBottom: '0.75rem', fontSize: '0.9rem' }}>
-                {usersNotice}
-              </p>
-            )}
-
-            {loadingUsers ? (
-              <p className="users-empty">Cargando usuarios...</p>
-            ) : users.length === 0 ? (
-              <p className="users-empty">No hay usuarios registrados.</p>
-            ) : (
-              <div className="users-table-wrap">
-                <table className="users-table">
-                  <thead>
-                    <tr>
-                      <th>Usuario</th>
-                      <th>Correo electrónico</th>
-                      <th>Fecha de registro</th>
-                      <th>Rol</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((registeredUser) => (
-                      <tr key={registeredUser.id}>
-                        <td>
-                          <span className="user-avatar" aria-hidden="true">
-                            {registeredUser.name.trim().charAt(0).toUpperCase()}
-                          </span>
-                          <strong>{registeredUser.name}</strong>
-                          {registeredUser.id === user.id && <span className="you-label">Tú</span>}
-                        </td>
-                        <td>{registeredUser.email}</td>
-                        <td>{new Date(registeredUser.createdAt).toLocaleDateString('es-PE')}</td>
-                        <td>
-                          <select
-                            className="role-select"
-                            aria-label={`Rol de ${registeredUser.name}`}
-                            value={registeredUser.role}
-                            disabled={updatingUserId !== null || registeredUser.id === user.id}
-                            onChange={(event) => {
-                              const selectedRole = Object.values(Role).find(
-                                (role) => role === event.currentTarget.value,
-                              );
-                              if (selectedRole) void changeUserRole(registeredUser, selectedRole);
-                            }}
-                          >
-                            {Object.values(Role).map((role) => (
-                              <option key={role} value={role}>
-                                {roleLabels[role]}
-                              </option>
-                            ))}
-                          </select>
-                          {updatingUserId === registeredUser.id && (
-                            <span className="role-saving">Guardando...</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        ) : activeView === 'drafts' && user?.role === Role.ADMINISTRADO ? (
-          <section className="card">
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                marginBottom: '1rem',
-              }}
-            >
-              <div>
-                <h3>Mis borradores</h3>
-                <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-                  El plazo de 9 días hábiles comienza al presentar la solicitud.
-                </p>
-              </div>
-              <button
-                className="btn-primary"
-                onClick={openNewDraft}
-              >
-                + Nuevo borrador
+          {actionNotice && (
+            <div className="alert alert-success" role="status">
+              <span>{actionNotice}</span>
+              <button type="button" className="btn btn-subtle btn-sm" onClick={() => setActionNotice('')}>
+                Ocultar
               </button>
             </div>
-            {draftsError && (
-              <p role="alert" style={{ color: '#b91c1c' }}>
-                {draftsError}
-              </p>
-            )}
-            {loading ? (
-              <p>Cargando borradores...</p>
-            ) : drafts.length === 0 ? (
-              <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-                No tienes borradores guardados.
-              </p>
-            ) : (
-              <table
-                style={{
-                  width: '100%',
-                  borderCollapse: 'collapse',
-                  textAlign: 'left',
-                  fontSize: '0.9rem',
-                }}
-              >
-                <thead>
-                  <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
-                    <th style={{ padding: '0.75rem' }}>Expediente</th>
-                    <th style={{ padding: '0.75rem' }}>Última edición</th>
-                    <th style={{ padding: '0.75rem' }}>Documentos</th>
-                    <th style={{ padding: '0.75rem' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {drafts.map((draft) => (
-                    <tr key={draft.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                      <td style={{ padding: '0.75rem' }}>
-                        {draft.title.trim() || `Borrador #${draft.id}`}
-                      </td>
-                      <td style={{ padding: '0.75rem' }}>
-                        {new Date(draft.updatedAt).toLocaleDateString('es-PE')}
-                      </td>
-                      <td style={{ padding: '0.75rem' }}>{draft.documents?.length ?? 0}</td>
-                      <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem' }}>
-                        <button
-                          className="request-detail-button"
-                          onClick={() => setSelectedDetailId(draft.id)}
-                        >
-                          Ver
-                        </button>
-                        <button
-                          className="request-detail-button"
-                          onClick={() => {
-                            if (!profileComplete) {
-                              setActiveView('profile');
-                              setProfileError('Completa tus datos en Mi cuenta antes de editar la solicitud.');
-                            } else {
-                              setSelectedDraft(draft);
-                              setIsCreateOpen(true);
-                            }
-                          }}
-                        >
-                          Editar
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </section>
-        ) : (
-          <>
-            {user?.role === Role.ADMINISTRADO ? (
-              <>
-                <div
-                  className="card"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}
-                >
-                  <div>
-                    <h3 style={{ marginBottom: '0.15rem' }}>Mis Trámites ITSE</h3>
-                    <p style={{ color: 'var(--ink-muted)', fontSize: '0.88rem' }}>
-                      Sigue el avance por etapas de tus solicitudes o inicia una nueva.
-                    </p>
-                  </div>
+          )}
+
+          {activeView === 'profile' ? (
+            <>
+              {profileError && (
+                <div className="alert alert-error" role="alert">
+                  <span>{profileError}</span>
+                </div>
+              )}
+              <MyProfile profile={profile} onSaved={saveProfile} />
+            </>
+          ) : activeView === 'users' && user?.role === Role.ADMIN ? (
+            <section className="card users-card">
+              <div className="users-card-heading">
+                <div>
+                  <h2>Cuentas registradas</h2>
+                  <p>Los nuevos registros comienzan con el rol Administrado.</p>
+                </div>
+                <span className="users-count tnum">{users.length} usuarios</span>
+              </div>
+
+              {usersError && (
+                <p className="users-error" role="alert">
+                  {usersError}
+                </p>
+              )}
+              {usersNotice && (
+                <div className="alert alert-success" role="status" style={{ margin: '1rem 1.25rem 0' }}>
+                  <span>{usersNotice}</span>
+                </div>
+              )}
+
+              {loadingUsers ? (
+                <p className="users-empty">Cargando usuarios...</p>
+              ) : users.length === 0 ? (
+                <p className="users-empty">No hay usuarios registrados.</p>
+              ) : (
+                <div className="users-table-wrap">
+                  <table className="users-table">
+                    <thead>
+                      <tr>
+                        <th>Usuario</th>
+                        <th>Correo electrónico</th>
+                        <th>Fecha de registro</th>
+                        <th>Rol</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {users.map((registeredUser) => (
+                        <tr key={registeredUser.id}>
+                          <td>
+                            <span className="user-avatar" aria-hidden="true">
+                              {registeredUser.name.trim().charAt(0).toUpperCase()}
+                            </span>
+                            <strong>{registeredUser.name}</strong>
+                            {registeredUser.id === user.id && <span className="you-label">Tú</span>}
+                          </td>
+                          <td>{registeredUser.email}</td>
+                          <td className="tnum">{new Date(registeredUser.createdAt).toLocaleDateString('es-PE')}</td>
+                          <td>
+                            <select
+                              className="role-select"
+                              aria-label={`Rol de ${registeredUser.name}`}
+                              value={registeredUser.role}
+                              disabled={updatingUserId !== null || registeredUser.id === user.id}
+                              onChange={(event) => {
+                                const selectedRole = Object.values(Role).find(
+                                  (role) => role === event.currentTarget.value,
+                                );
+                                if (selectedRole) void changeUserRole(registeredUser, selectedRole);
+                              }}
+                            >
+                              {Object.values(Role).map((role) => (
+                                <option key={role} value={role}>
+                                  {ROLE_LABELS[role]}
+                                </option>
+                              ))}
+                            </select>
+                            {updatingUserId === registeredUser.id && (
+                              <span className="role-saving">Guardando...</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          ) : activeView === 'drafts' && user?.role === Role.ADMINISTRADO ? (
+            <section className="card">
+              <div style={{ marginBottom: '1rem' }}>
+                <h3 style={{ marginBottom: '0.2rem' }}>Borradores guardados</h3>
+                <p style={{ color: 'var(--ink-muted)', fontSize: '0.86rem' }}>
+                  El plazo de 9 días hábiles comienza recién tras clasificar riesgo, simular el pago y presentar formalmente.
+                </p>
+              </div>
+              {draftsError && (
+                <div className="alert alert-error" role="alert">
+                  <span>{draftsError}</span>
+                </div>
+              )}
+              {loading ? (
+                <p style={{ color: 'var(--ink-muted)' }}>Cargando borradores...</p>
+              ) : drafts.length === 0 ? (
+                <div className="empty-state">
+                  <h3>No tienes borradores guardados</h3>
+                  <p>Crea un nuevo borrador para registrar los datos de tu establecimiento.</p>
                   <button type="button" className="btn-primary" onClick={openNewDraft}>
-                    + Nuevo borrador
+                    <PlusIcon /> Crear borrador
                   </button>
                 </div>
-
-                <CitizenRequestsView
-                  requests={requests}
-                  loading={loading}
-                  error={requestsError}
-                  onRetry={() => void fetchRequests()}
-                  onNewDraft={openNewDraft}
-                  onViewDetail={(id) => setSelectedDetailId(id)}
-                  onCompleteSubmission={(req) => setSelectedCompleteRequest(req)}
-                  onSubsanate={(req) => setSelectedSubsanateRequest(req)}
-                />
-              </>
-            ) : (
-            /* Tabla General */
-            <div className="card">
-              <h3 style={{ marginBottom: '1rem' }}>Expedientes Registrados</h3>
+              ) : (
+                <div className="op-table-wrap">
+                  <table className="op-table">
+                    <thead>
+                      <tr>
+                        <th>Exp.</th>
+                        <th>Establecimiento</th>
+                        <th>Última edición</th>
+                        <th>Acciones</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {drafts.map((draft) => (
+                        <tr key={draft.id}>
+                          <td className="mono" style={{ fontWeight: 600 }}>#{draft.id}</td>
+                          <td>
+                            <strong style={{ color: 'var(--ink-strong)' }}>
+                              {draft.title.trim() || `Borrador #${draft.id}`}
+                            </strong>
+                          </td>
+                          <td className="tnum">{new Date(draft.updatedAt).toLocaleDateString('es-PE')}</td>
+                          <td>
+                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={() => {
+                                  if (!profileComplete) {
+                                    switchView('profile');
+                                    setProfileError('Completa tus datos en «Mi cuenta» antes de editar la solicitud.');
+                                  } else {
+                                    setSelectedDraft(draft);
+                                    setIsCreateOpen(true);
+                                  }
+                                }}
+                              >
+                                Continuar edición
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-subtle btn-sm"
+                                onClick={() => setSelectedDetailId(draft.id)}
+                              >
+                                Ver
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          ) : user?.role === Role.ADMINISTRADO ? (
+            <CitizenRequestsView
+              requests={requests}
+              loading={loading}
+              error={requestsError}
+              onRetry={() => void fetchRequests()}
+              onNewDraft={openNewDraft}
+              onViewDetail={(id) => setSelectedDetailId(id)}
+              onCompleteSubmission={(req) => setSelectedCompleteRequest(req)}
+              onSubsanate={(req) => setSelectedSubsanateRequest(req)}
+            />
+          ) : user?.role === Role.FUNCIONARIO ? (
+            <FuncionarioInboxView
+              requests={requests}
+              loading={loading}
+              error={requestsError}
+              onRetry={() => void fetchRequests()}
+              onViewDetail={(id) => setSelectedDetailId(id)}
+              onClassifyRisk={(req) => setSelectedClassifyRequest(req)}
+              onAssignInspector={(id) => setSelectedAssignId(id)}
+              onReview={(req) => setSelectedReviewRequest(req)}
+            />
+          ) : (
+            <div className="op-table-wrap">
+              <div style={{ padding: '1rem 1.25rem', borderBottom: '1px solid var(--border-subtle)' }}>
+                <h3 style={{ fontSize: '1rem', color: 'var(--ink-strong)' }}>Expedientes asignados</h3>
+              </div>
               {loading ? (
-                <p>Cargando datos...</p>
+                <p style={{ padding: '1.25rem', color: 'var(--ink-muted)' }}>Cargando datos...</p>
               ) : requests.length === 0 ? (
-                <p style={{ color: '#64748b', fontSize: '0.9rem' }}>
-                  No hay solicitudes registradas aún.
+                <p style={{ padding: '1.25rem', color: 'var(--ink-muted)', fontSize: '0.9rem' }}>
+                  No hay inspecciones asignadas por el momento.
                 </p>
               ) : (
-                <table
-                  style={{
-                    width: '100%',
-                    borderCollapse: 'collapse',
-                    textAlign: 'left',
-                    fontSize: '0.9rem',
-                  }}
-                >
+                <table className="op-table">
                   <thead>
-                    <tr style={{ borderBottom: '2px solid #e2e8f0', color: '#475569' }}>
-                      <th style={{ padding: '0.75rem' }}>ID</th>
-                      <th style={{ padding: '0.75rem' }}>Expediente</th>
-                      <th style={{ padding: '0.75rem' }}>Estado</th>
-                      <th style={{ padding: '0.75rem' }}>Vencimiento</th>
-                      <th style={{ padding: '0.75rem' }}>Documentos</th>
-                      <th style={{ padding: '0.75rem' }}>Movimientos</th>
-                      <th style={{ padding: '0.75rem' }}>Acciones Disponibles</th>
+                    <tr>
+                      <th>Exp.</th>
+                      <th>Expediente</th>
+                      <th>Estado</th>
+                      <th>Vencimiento</th>
+                      <th>Documentos</th>
+                      <th>Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     {requests.map((req) => (
-                      <tr key={req.id} style={{ borderBottom: '1px solid #e2e8f0' }}>
-                        <td style={{ padding: '0.75rem' }}>#{req.id}</td>
-                        <td style={{ padding: '0.75rem' }}>{req.title}</td>
-                        <td style={{ padding: '0.75rem' }}>
-                          <span
-                            className={`badge badge-${req.status?.toLowerCase() || 'pendiente'}`}
-                          >
-                            {statusLabels[req.status] ?? req.status ?? 'Pendiente'}
-                          </span>
+                      <tr key={req.id}>
+                        <td className="mono" style={{ fontWeight: 600 }}>#{req.id}</td>
+                        <td><strong style={{ color: 'var(--ink-strong)' }}>{req.title}</strong></td>
+                        <td>
+                          <StatusBadge status={req.status} />
                         </td>
-                        <td style={{ padding: '0.75rem' }}>
+                        <td className="tnum">
                           {req.dueAt ? (
                             <>
-                              {formatDueDate(req.dueAt)}
-                              {isOverdue(req.dueAt) && (
-                                <span className="deadline-list-alert">Vencido</span>
-                              )}
+                              {formatShortDate(req.dueAt)}
+                              {isRequestOverdue(req) && <span className="deadline-list-alert">Vencido</span>}
                             </>
                           ) : (
                             'Sin fecha'
                           )}
                         </td>
-                        <td style={{ padding: '0.75rem' }}>{req.documents?.length ?? 0}</td>
-                        <td style={{ padding: '0.75rem' }}>{req.history?.length ?? 0}</td>
-                        <td style={{ padding: '0.75rem', display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-                          <button
-                            onClick={() => setSelectedDetailId(req.id)}
-                            className="request-detail-button"
-                          >
-                            Ver detalle
-                          </button>
-
-                          {user?.role === Role.ADMINISTRADO && req.status === 'PENDIENTE_PAGO' && (
+                        <td className="tnum">{req.documents?.length ?? 0}</td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                             <button
-                              onClick={() => setSelectedCompleteRequest(req)}
-                              style={{
-                                background: '#10b981',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
+                              type="button"
+                              className="btn btn-subtle btn-sm"
+                              onClick={() => setSelectedDetailId(req.id)}
                             >
-                              Pagar y presentar
+                              Ver detalle
                             </button>
-                          )}
-
-                          {user?.role === Role.ADMINISTRADO && req.status === 'OBSERVADO' && (
-                            <button
-                              onClick={() => setSelectedSubsanateRequest(req)}
-                              style={{
-                                background: '#d97706',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Subsanar observaciones
-                            </button>
-                          )}
-
-                          {user?.role === Role.FUNCIONARIO && req.status === 'POR_CLASIFICAR' && (
-                            <button
-                              onClick={() => setSelectedClassifyRequest(req)}
-                              style={{
-                                background: '#7c3aed',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Clasificar riesgo
-                            </button>
-                          )}
-
-                          {user?.role === Role.FUNCIONARIO && ['PENDIENTE', 'EN_REVISION', 'OBSERVADO'].includes(req.status) && (
-                            <button
-                              onClick={() => setSelectedReviewRequest(req)}
-                              style={{
-                                background: '#0284c7',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Emitir dictamen
-                            </button>
-                          )}
-
-                          {user?.role === Role.INSPECTOR && req.status === 'EN_REVISION' && !req.inspectionRespondedAt && (
-                            <button
-                              onClick={() => setSelectedInspectionResultId(req.id)}
-                              style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '0.4rem 0.8rem', borderRadius: '4px', cursor: 'pointer' }}
-                            >
-                              Registrar resultado
-                            </button>
-                          )}
-
-                          {user?.role === Role.FUNCIONARIO && ['PENDIENTE', 'OBSERVADO'].includes(req.status) && (
-                            <button
-                              onClick={() => setSelectedAssignId(req.id)}
-                              style={{
-                                background: '#8b5cf6',
-                                color: '#fff',
-                                border: 'none',
-                                padding: '0.4rem 0.8rem',
-                                borderRadius: '4px',
-                                cursor: 'pointer',
-                              }}
-                            >
-                              Asignar Inspector
-                            </button>
-                          )}
+                            {user?.role === Role.INSPECTOR &&
+                              req.status === 'EN_REVISION' &&
+                              !req.inspectionRespondedAt && (
+                                <button
+                                  type="button"
+                                  className="btn-primary btn-sm"
+                                  onClick={() => setSelectedInspectionResultId(req.id)}
+                                >
+                                  Registrar resultado
+                                </button>
+                              )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -710,12 +636,10 @@ export const Dashboard: React.FC = () => {
                 </table>
               )}
             </div>
-            )}
-          </>
-        )}
-      </main>
+          )}
+        </main>
+      </div>
 
-      {/* Modales Interactivos */}
       {isCreateOpen && (
         <CreateRequestModal
           key={selectedDraft?.id ?? 'new'}
@@ -734,35 +658,35 @@ export const Dashboard: React.FC = () => {
         request={selectedClassifyRequest}
         isOpen={!!selectedClassifyRequest}
         onClose={() => setSelectedClassifyRequest(null)}
-        onSuccess={fetchRequests}
+        onSuccess={() => fetchRequests('Clasificación de riesgo (Anexo 3) registrada.')}
       />
       <CompleteSubmissionModal
         key={selectedCompleteRequest?.id ?? 'complete-closed'}
         request={selectedCompleteRequest}
         isOpen={!!selectedCompleteRequest}
         onClose={() => setSelectedCompleteRequest(null)}
-        onSuccess={fetchRequests}
+        onSuccess={() => fetchRequests()}
       />
       <ReviewModal
         key={selectedReviewRequest?.id ?? 'review-closed'}
         request={selectedReviewRequest}
         isOpen={!!selectedReviewRequest}
         onClose={() => setSelectedReviewRequest(null)}
-        onSuccess={fetchRequests}
+        onSuccess={() => fetchRequests('Dictamen registrado correctamente.')}
       />
       <SubsanationModal
         key={selectedSubsanateRequest?.id ?? 'subsanate-closed'}
         request={selectedSubsanateRequest}
         isOpen={!!selectedSubsanateRequest}
         onClose={() => setSelectedSubsanateRequest(null)}
-        onSuccess={fetchRequests}
+        onSuccess={() => fetchRequests('Subsanación enviada para revisión municipal.')}
       />
       <InspectionResultModal
         key={selectedInspectionResultId ?? 'inspection-closed'}
         requestId={selectedInspectionResultId}
         isOpen={!!selectedInspectionResultId}
         onClose={() => setSelectedInspectionResultId(null)}
-        onSuccess={fetchRequests}
+        onSuccess={() => fetchRequests('Resultado de inspección (Anexo 6a) registrado.')}
       />
       <AssignInspectorModal
         key={selectedAssignId ?? 'assign-closed'}

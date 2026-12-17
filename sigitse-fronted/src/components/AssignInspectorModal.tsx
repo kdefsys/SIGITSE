@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
 import type { InspectorOption } from '../types';
+import { Modal } from './ui/Modal';
 
 interface Props {
   requestId: number | null;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void | Promise<void>;
+  onSuccess: (notice?: string) => void | Promise<void>;
 }
 
 export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClose, onSuccess }) => {
@@ -33,13 +34,15 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
           }
         }
       } catch (err: unknown) {
-        if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores'));
+        if (active) setError(errorMessage(err, 'No se pudieron cargar los inspectores.'));
       } finally {
         if (active) setLoadingInspectors(false);
       }
     };
     void load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [isOpen]);
 
   if (!isOpen || !requestId) return null;
@@ -54,61 +57,78 @@ export const AssignInspectorModal: React.FC<Props> = ({ requestId, isOpen, onClo
         inspectorId: Number.parseInt(inspectorId, 10),
       });
 
-      await onSuccess();
+      const chosen = inspectors.find((item) => String(item.id) === inspectorId);
+      await onSuccess(
+        chosen
+          ? `Inspector ${chosen.name} asignado al expediente #${requestId}.`
+          : `Inspector asignado al expediente #${requestId}.`,
+      );
       onClose();
     } catch (err: unknown) {
-      setError(errorMessage(err, 'Error al asignar el inspector'));
+      setError(errorMessage(err, 'Error al asignar el inspector.'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={overlayStyle}>
-      <div className="card" style={{ width: '400px', background: '#fff' }}>
-        <h3 style={{ marginBottom: '1rem' }}>👨‍🚒 Asignar Inspector a Expediente #{requestId}</h3>
-        {error && <p style={{ color: 'red', fontSize: '0.85rem' }}>{error}</p>}
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      busy={loading}
+      title={`Asignar inspector · Expediente #${requestId}`}
+      subtitle="Selecciona al inspector técnico disponible para realizar la diligencia en campo."
+      footer={
+        <>
+          <button type="button" className="btn btn-secondary" onClick={onClose} disabled={loading}>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            form="assign-inspector-form"
+            disabled={loading || loadingInspectors || !inspectorId}
+            className="btn-primary"
+          >
+            {loading ? 'Asignando...' : 'Confirmar asignación'}
+          </button>
+        </>
+      }
+    >
+      {error && (
+        <div className="alert alert-error" role="alert">
+          <span>{error}</span>
+        </div>
+      )}
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '1.5rem' }}>
-            <label htmlFor="assigned-inspector" style={labelStyle}>Inspector</label>
-            <select id="assigned-inspector" required value={inspectorId}
-              onChange={(e) => setInspectorId(e.target.value)} style={inputStyle}
-              disabled={loadingInspectors || loading}>
-              <option value="">{loadingInspectors ? 'Cargando...' : 'Selecciona un inspector'}</option>
-              {inspectors.map((inspector) => (
-                <option key={inspector.id} value={inspector.id}>
-                  {inspector.name} ({inspector.activeAssignments}{' '}
-                  {inspector.activeAssignments === 1 ? 'expediente activo' : 'expedientes activos'})
-                </option>
-              ))}
-            </select>
-            {!loadingInspectors && inspectors.length > 0 && (
-              <p style={{ color: '#475569', fontSize: '0.8rem', marginTop: '0.35rem' }}>
-                Preseleccionado el inspector con menor carga activa.
-              </p>
-            )}
-            {!loadingInspectors && inspectors.length === 0 && <p>No hay inspectores registrados.</p>}
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={btnSecondaryStyle}>
-              Cancelar
-            </button>
-            <button type="submit" disabled={loading || loadingInspectors || !inspectorId} className="btn-primary">
-              {loading ? 'Asignando...' : 'Confirmar Asignación'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      <form id="assign-inspector-form" onSubmit={handleSubmit}>
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label htmlFor="assigned-inspector" className="field-label">
+            Inspector disponible
+          </label>
+          <select
+            id="assigned-inspector"
+            required
+            value={inspectorId}
+            onChange={(e) => setInspectorId(e.target.value)}
+            className="field-control"
+            disabled={loadingInspectors || loading}
+          >
+            <option value="">{loadingInspectors ? 'Cargando inspectores...' : 'Selecciona un inspector'}</option>
+            {inspectors.map((inspector) => (
+              <option key={inspector.id} value={inspector.id}>
+                {inspector.name} ({inspector.activeAssignments}{' '}
+                {inspector.activeAssignments === 1 ? 'expediente activo' : 'expedientes activos'})
+              </option>
+            ))}
+          </select>
+          {!loadingInspectors && inspectors.length > 0 && (
+            <p className="field-hint">Preseleccionado el inspector con menor carga activa.</p>
+          )}
+          {!loadingInspectors && inspectors.length === 0 && (
+            <p className="field-error">No hay inspectores registrados en el sistema.</p>
+          )}
+        </div>
+      </form>
+    </Modal>
   );
 };
-
-const overlayStyle: React.CSSProperties = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-  backgroundColor: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
-};
-const labelStyle: React.CSSProperties = { display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.4rem' };
-const inputStyle: React.CSSProperties = { width: '100%', padding: '0.6rem', borderRadius: '6px', border: '1px solid #cbd5e1' };
-const btnSecondaryStyle: React.CSSProperties = { padding: '0.6rem 1rem', background: '#e2e8f0', border: 'none', borderRadius: '6px', cursor: 'pointer' };
