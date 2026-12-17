@@ -4,6 +4,7 @@ import { ItseService } from './itse.service';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
+import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { ReviewAction } from './dto/review-itse.dto';
 import { InspectionResult } from './dto/record-inspection-result.dto';
@@ -104,6 +105,7 @@ describe('ItseService', () => {
         ItseDocumentReviewService,
         ItseDocumentsService,
         ItsePaymentsService,
+        ItseVisitsService,
         ItseWorkflowService,
         {
           provide: PrismaService,

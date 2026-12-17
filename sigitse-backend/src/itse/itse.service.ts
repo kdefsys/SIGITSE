@@ -37,6 +37,7 @@ import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { assertStatusTransition } from './itse-state-machine';
+import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
@@ -57,6 +58,7 @@ export class ItseService {
     private readonly documentReviewService: ItseDocumentReviewService,
     private readonly documentsService: ItseDocumentsService,
     private readonly paymentsService: ItsePaymentsService,
+    private readonly visitsService: ItseVisitsService,
     private readonly workflowService: ItseWorkflowService,
   ) {}
 
@@ -711,6 +713,14 @@ export class ItseService {
       role,
       userId,
     );
+  }
+
+  listInspectorSchedule(
+    inspectorId: number,
+    date: string | undefined,
+    role: Role,
+  ) {
+    return this.visitsService.listInspectorSchedule(inspectorId, date, role);
   }
 
   findDocumentForDownload(

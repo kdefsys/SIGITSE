@@ -54,6 +54,8 @@ const ACTION_LABELS: Record<string, string> = {
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
   PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
+  VISITA_PROGRAMADA: 'Visita de inspección programada',
+  VISITA_REPROGRAMADA: 'Visita de inspección reprogramada',
   SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
 };
 
@@ -266,7 +268,12 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
               </div>
               <div className="ds-detail-kpi">
                 <span className="ds-detail-kpi-label">Inspector asignado</span>
-                <span className="ds-detail-kpi-value">{request.inspector?.name ?? 'Sin asignar'}</span>
+                <span className="ds-detail-kpi-value">
+                  {request.inspector?.name ?? 'Sin asignar'}
+                  {request.activeVisit
+                    ? ` · ${formatDate(request.activeVisit.scheduledDate)} (${request.activeVisit.startTime}–${request.activeVisit.endTime})`
+                    : ''}
+                </span>
               </div>
             </div>
           </section>
@@ -794,6 +801,67 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </section>
               )}
 
+              {request.visits && request.visits.length > 0 && (
+                <section className="ds-panel">
+                  <div className="ds-panel-header">
+                    <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                      Agenda e historial de visitas ({request.visits.length})
+                    </h2>
+                  </div>
+                  <div className="ds-panel-body">
+                    <ul className="ds-doc-list">
+                      {request.visits.map((visit) => (
+                        <li key={visit.id} className="ds-doc-item" style={{ alignItems: 'flex-start' }}>
+                          <div className="ds-doc-meta">
+                            <strong>
+                              {formatDate(visit.scheduledDate)} ·{' '}
+                              <span className="mono">
+                                {visit.startTime}–{visit.endTime}
+                              </span>{' '}
+                              · {visit.inspector.name}
+                            </strong>
+                            <span>
+                              {visit.visitType === 'VERIFICACION_LEVANTAMIENTO'
+                                ? 'Verificación de levantamiento'
+                                : visit.visitType === 'CONTINUACION'
+                                  ? 'Continuación de diligencia'
+                                  : 'Visita inicial'}
+                              {visit.notes ? ` · ${visit.notes}` : ''}
+                            </span>
+                            {visit.cancelReason && (
+                              <span style={{ color: 'var(--ds-text-danger)' }}>
+                                Motivo de reprogramación/cancelación: {visit.cancelReason}
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`ds-lozenge ${
+                              visit.status === 'FINALIZADA'
+                                ? 'ds-lozenge-success'
+                                : visit.status === 'CANCELADA'
+                                  ? 'ds-lozenge-neutral'
+                                  : visit.status === 'SUSPENDIDA'
+                                    ? 'ds-lozenge-warning'
+                                    : 'ds-lozenge-info'
+                            }`}
+                          >
+                            {visit.status === 'PROGRAMADA'
+                              ? 'Programada'
+                              : visit.status === 'INICIADA'
+                                ? 'Iniciada'
+                                : visit.status === 'FINALIZADA'
+                                  ? 'Finalizada'
+                                  : visit.status === 'SUSPENDIDA'
+                                    ? 'Suspendida'
+                                    : 'Cancelada'}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </section>
+              )}
+
               {request.subsanationSubmittedAt && request.subsanationNote && (
                 <section className="ds-panel">
                   <div className="ds-panel-header">
@@ -813,6 +881,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
               {!request.riskLevel &&
                 !request.establishmentRiskDeclaration &&
                 !request.documentRequirement &&
+                !(request.visits && request.visits.length > 0) &&
                 !request.inspectionRespondedAt &&
                 !request.reviewObservation && (
                   <div className="ds-panel">

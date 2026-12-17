@@ -9,6 +9,8 @@ import {
   PaymentStatus,
   Prisma,
   RiskLevel,
+  VisitStatus,
+  VisitType,
 } from '@prisma/client';
 import {
   evaluateRiskMatrix,
@@ -78,6 +80,26 @@ export const itseRequestResponseInclude = {
       },
     },
   },
+  visits: {
+    select: {
+      id: true,
+      itseRequestId: true,
+      inspectorId: true,
+      visitType: true,
+      status: true,
+      scheduledDate: true,
+      startTime: true,
+      endTime: true,
+      address: true,
+      notes: true,
+      cancelReason: true,
+      originVisitId: true,
+      createdAt: true,
+      inspector: { select: { id: true, name: true, email: true } },
+      scheduledBy: { select: { id: true, name: true, email: true } },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  },
   history: {
     include: { actor: { select: { id: true, name: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -133,6 +155,24 @@ export interface DocumentRequirementDto {
   resolvedAt: Date | null;
   resolvedBy: ItseRequestPersonDto | null;
   observations: DocumentObservationDto[];
+}
+
+export interface InspectionVisitDto {
+  id: number;
+  itseRequestId: number;
+  inspectorId: number;
+  visitType: VisitType;
+  status: VisitStatus;
+  scheduledDate: Date;
+  startTime: string;
+  endTime: string;
+  address: string;
+  notes: string | null;
+  cancelReason: string | null;
+  originVisitId: number | null;
+  createdAt: Date;
+  inspector: ItseRequestPersonDto;
+  scheduledBy: ItseRequestPersonDto | null;
 }
 
 export interface ItseRequestPaymentDto {
@@ -206,6 +246,8 @@ export interface ItseRequestResponseDto {
   subsanationNote: string | null;
   subsanationSubmittedAt: Date | null;
   documentRequirement: DocumentRequirementDto | null;
+  visits: InspectionVisitDto[];
+  activeVisit: InspectionVisitDto | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -221,6 +263,13 @@ export function toItseRequestResponseDto(
   const activePayment =
     request.payments.find(
       (item) => item.status === PaymentStatus.REGISTRADO,
+    ) ?? null;
+  const visits = request.visits ?? [];
+  const activeVisit =
+    visits.find(
+      (visit) =>
+        visit.status === VisitStatus.PROGRAMADA ||
+        visit.status === VisitStatus.INICIADA,
     ) ?? null;
   return {
     procedureCode: request.procedureCode,
@@ -271,6 +320,8 @@ export function toItseRequestResponseDto(
     subsanationNote: request.subsanationNote,
     subsanationSubmittedAt: request.subsanationSubmittedAt,
     documentRequirement: request.documentRequirement ?? null,
+    visits,
+    activeVisit,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

@@ -11,6 +11,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
   StreamableFile,
   UploadedFile,
@@ -189,6 +190,21 @@ export class ItseController {
   @Get('inspectors')
   listInspectors() {
     return this.itseService.listInspectors();
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Get('inspectors/:inspectorId/schedule')
+  listInspectorSchedule(
+    @Param('inspectorId', ParseIntPipe) inspectorId: number,
+    @Query('date') date: string | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.listInspectorSchedule(
+      inspectorId,
+      date,
+      req.user.role,
+    );
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

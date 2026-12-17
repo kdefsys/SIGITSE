@@ -39,6 +39,12 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/itse/inspectors').expect(401);
   });
 
+  it('/itse/inspectors/1/schedule (GET) requires authentication', () => {
+    return request(app.getHttpServer())
+      .get('/itse/inspectors/1/schedule')
+      .expect(401);
+  });
+
   it('/itse/1/cargo/download (GET) requires authentication', () => {
     return request(app.getHttpServer()).get('/itse/1/cargo/download').expect(401);
   });

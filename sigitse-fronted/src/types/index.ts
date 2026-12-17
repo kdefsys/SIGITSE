@@ -55,6 +55,39 @@ export interface InspectorOption {
   activeAssignments: number;
 }
 
+export type VisitType = 'INICIAL' | 'CONTINUACION' | 'VERIFICACION_LEVANTAMIENTO';
+export type VisitStatus = 'PROGRAMADA' | 'INICIADA' | 'SUSPENDIDA' | 'FINALIZADA' | 'CANCELADA';
+
+export interface InspectionVisit {
+  id: number;
+  itseRequestId: number;
+  inspectorId: number;
+  visitType: VisitType;
+  status: VisitStatus;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  address: string;
+  notes: string | null;
+  cancelReason: string | null;
+  originVisitId: number | null;
+  createdAt: string;
+  inspector: Pick<User, 'id' | 'name' | 'email'>;
+  scheduledBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+}
+
+export interface InspectorScheduleSlot {
+  id: number;
+  itseRequestId: number;
+  expedienteNumber: string | null;
+  requestTitle: string;
+  scheduledDate: string;
+  startTime: string;
+  endTime: string;
+  visitType: VisitType;
+  status: VisitStatus;
+}
+
 export interface User {
   id: number;
   name: string;
@@ -212,6 +245,8 @@ export interface ItseRequest {
   subsanationNote?: string | null;
   subsanationSubmittedAt?: string | null;
   documentRequirement?: DocumentRequirement | null;
+  visits?: InspectionVisit[];
+  activeVisit?: InspectionVisit | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment | null;

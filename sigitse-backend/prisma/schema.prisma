@@ -52,6 +52,20 @@ enum DocumentObservationStatus {
   MANTENIDA
 }
 
+enum VisitType {
+  INICIAL
+  CONTINUACION
+  VERIFICACION_LEVANTAMIENTO
+}
+
+enum VisitStatus {
+  PROGRAMADA
+  INICIADA
+  SUSPENDIDA
+  FINALIZADA
+  CANCELADA
+}
+
 enum ItseProcedureCode {
   SIG_ITSE_B
   SIG_ITSE_M
@@ -115,6 +129,8 @@ model User {
   resolvedDocRequirements  DocumentRequirement[] @relation("DocumentRequirementResolver")
   authoredDocObservations  DocumentObservation[] @relation("DocumentObservationAuthor")
   resolvedDocObservations  DocumentObservation[] @relation("DocumentObservationResolver")
+  inspectorVisits          InspectionVisit[]     @relation("VisitInspector")
+  scheduledVisits          InspectionVisit[]     @relation("VisitScheduler")
 
   @@unique([documentType, documentNumber])
 }
@@ -171,6 +187,7 @@ model ItseRequest {
   subsanationNote              String?
   subsanationSubmittedAt       DateTime?
   documentRequirement          DocumentRequirement?
+  visits                       InspectionVisit[]
   documents                    Document[]
   payments                     Payment[]
   history                      ItseRequestHistory[]
@@ -282,4 +299,30 @@ model BusinessHoliday {
 
   @@unique([date, scope])
   @@index([scope, date])
+}
+
+model InspectionVisit {
+  id            Int               @id @default(autoincrement())
+  itseRequestId Int
+  itseRequest   ItseRequest       @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  inspectorId   Int
+  inspector     User              @relation("VisitInspector", fields: [inspectorId], references: [id])
+  visitType     VisitType         @default(INICIAL)
+  status        VisitStatus       @default(PROGRAMADA)
+  scheduledDate DateTime          @db.Date
+  startTime     String            @db.VarChar(5)
+  endTime       String            @db.VarChar(5)
+  address       String
+  notes         String?
+  cancelReason  String?
+  originVisitId Int?
+  originVisit   InspectionVisit?  @relation("VisitLineage", fields: [originVisitId], references: [id], onDelete: SetNull)
+  followUpVisits InspectionVisit[] @relation("VisitLineage")
+  scheduledById Int?
+  scheduledBy   User?             @relation("VisitScheduler", fields: [scheduledById], references: [id], onDelete: SetNull)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([inspectorId, scheduledDate, status])
+  @@index([itseRequestId, createdAt])
 }

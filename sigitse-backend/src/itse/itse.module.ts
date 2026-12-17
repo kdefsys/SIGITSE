@@ -5,6 +5,7 @@ import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { ItseService } from './itse.service';
+import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
@@ -16,6 +17,7 @@ import { ItseRequestStatusSubject } from './observers/itse-request-status.subjec
     ItseDocumentReviewService,
     ItseDocumentsService,
     ItsePaymentsService,
+    ItseVisitsService,
     ItseWorkflowService,
     ItseRequestAccessGuard,
     ItseRequestHistoryObserver,
