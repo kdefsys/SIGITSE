@@ -159,6 +159,7 @@ describe('ItseVisitsService (HU-018)', () => {
         inspectionObservation: null,
         inspectionRespondedAt: null,
         inspectionChecklist: Prisma.DbNull,
+        inspectionCatalogDraft: Prisma.DbNull,
       },
     });
     expect(transactionMock.inspectionVisit.create).toHaveBeenCalledWith({

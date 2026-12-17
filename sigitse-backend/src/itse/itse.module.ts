@@ -3,6 +3,7 @@ import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 import { ItseController } from './itse.controller';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
+import { ItseInspectionService } from './itse-inspection.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { ItseService } from './itse.service';
 import { ItseVisitsService } from './itse-visits.service';
@@ -16,6 +17,7 @@ import { ItseRequestStatusSubject } from './observers/itse-request-status.subjec
     ItseService,
     ItseDocumentReviewService,
     ItseDocumentsService,
+    ItseInspectionService,
     ItsePaymentsService,
     ItseVisitsService,
     ItseWorkflowService,

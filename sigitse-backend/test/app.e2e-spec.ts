@@ -56,6 +56,19 @@ describe('AppController (e2e)', () => {
       .expect(401);
   });
 
+  it('/itse/1/inspection-draft (PUT) requires authentication', () => {
+    return request(app.getHttpServer())
+      .put('/itse/1/inspection-draft')
+      .send({})
+      .expect(401);
+  });
+
+  it('/itse/1/inspection-photos (POST) requires authentication', () => {
+    return request(app.getHttpServer())
+      .post('/itse/1/inspection-photos')
+      .expect(401);
+  });
+
   it('/admin/users (GET) requires authentication', () => {
     return request(app.getHttpServer()).get('/admin/users').expect(401);
   });

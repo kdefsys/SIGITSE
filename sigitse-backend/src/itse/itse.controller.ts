@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   FileTypeValidator,
   Get,
   Headers,
@@ -11,6 +12,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   StreamableFile,
@@ -26,6 +28,7 @@ import { randomUUID } from 'crypto';
 import { extname, resolve } from 'path';
 import { ItseService } from './itse.service';
 import { MAX_PDF_SIZE_BYTES } from './pdf-validation';
+import { MAX_PHOTO_SIZE_BYTES } from './image-validation';
 import { ReviewItseDto } from './dto/review-itse.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -38,8 +41,10 @@ import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
+import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
+import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import type { Request } from 'express';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 
@@ -389,6 +394,92 @@ export class ItseController {
       req.user.userId,
       req.user.role,
     );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR')
+  @Put(':id/inspection-draft')
+  saveInspectionDraft(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SaveInspectionDraftDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.saveInspectionDraft(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/inspection-photos')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (_req, file, callback) => {
+          const ext = extname(file.originalname).toLowerCase() || '.jpg';
+          callback(null, `photo-${randomUUID()}${ext}`);
+        },
+      }),
+      limits: { fileSize: MAX_PHOTO_SIZE_BYTES },
+    }),
+  )
+  async uploadInspectionPhoto(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: UploadInspectionPhotoDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!file) {
+      throw new BadRequestException('Debes seleccionar una fotografía JPEG o PNG.');
+    }
+    return this.itseService.uploadInspectionPhoto(
+      id,
+      file,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR')
+  @Delete(':id/inspection-photos/:photoId')
+  deleteInspectionPhoto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('photoId', ParseIntPipe) photoId: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.deleteInspectionPhoto(
+      id,
+      photoId,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/inspection-photos/:photoId/download')
+  async downloadInspectionPhoto(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('photoId', ParseIntPipe) photoId: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const photo = await this.itseService.findInspectionPhotoForDownload(
+      id,
+      photoId,
+      req.user.userId,
+      req.user.role,
+    );
+    const filename = encodeURIComponent(photo.originalName);
+    return new StreamableFile(createReadStream(resolve(process.cwd(), photo.path)), {
+      type: photo.mimeType,
+      disposition: `attachment; filename*=UTF-8''${filename}`,
+    });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)

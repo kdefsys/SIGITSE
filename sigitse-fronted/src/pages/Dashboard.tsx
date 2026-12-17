@@ -15,7 +15,7 @@ import { ResolveDocumentRequirementModal } from '../components/ResolveDocumentRe
 import { RespondDocumentRequirementModal } from '../components/RespondDocumentRequirementModal';
 import { ReviewModal } from '../components/ReviewModal';
 import { SubsanationModal } from '../components/SubsanationModal';
-import { InspectionResultModal } from '../components/InspectionResultModal';
+import { InspectionWorkspaceView } from '../components/InspectionWorkspaceView';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailView } from '../components/RequestDetailView';
 import { MyProfile } from '../components/MyProfile';
@@ -203,6 +203,7 @@ export const Dashboard: React.FC = () => {
   const switchView = (view: 'requests' | 'drafts' | 'users' | 'profile') => {
     setActiveView(view);
     setSelectedDetailId(null);
+    setSelectedInspectionResultId(null);
     setMobileMenuOpen(false);
     if (view === 'users') void fetchUsers();
     if (view === 'profile') void fetchProfile();
@@ -398,6 +399,18 @@ export const Dashboard: React.FC = () => {
               key={selectedDetailId}
               requestId={selectedDetailId}
               onBack={() => setSelectedDetailId(null)}
+            />
+          ) : selectedInspectionResultId !== null ? (
+            <InspectionWorkspaceView
+              key={selectedInspectionResultId}
+              requestId={selectedInspectionResultId}
+              onBack={() => {
+                setSelectedInspectionResultId(null);
+                void fetchRequests();
+              }}
+              onCompleted={() =>
+                fetchRequests('Inspección técnica (CAT-ITSE-POST-2018) finalizada correctamente.')
+              }
             />
           ) : (
             <>
@@ -789,6 +802,13 @@ export const Dashboard: React.FC = () => {
                                   {req.activeVisit.endTime}
                                 </div>
                               )}
+                              {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
+                                <div style={{ marginTop: '4px' }}>
+                                  <span className="ds-lozenge ds-lozenge-info tnum">
+                                    Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             <td>
                               <StatusBadge status={req.status} />
@@ -814,7 +834,10 @@ export const Dashboard: React.FC = () => {
                                       className="ds-btn ds-btn-sm ds-btn-primary"
                                       onClick={() => setSelectedInspectionResultId(req.id)}
                                     >
-                                      Registrar resultado
+                                      {req.activeVisit?.status === 'INICIADA' ||
+                                      (req.inspectionCatalog?.items?.length ?? 0) > 0
+                                        ? 'Continuar inspección'
+                                        : 'Completar inspección'}
                                     </button>
                                   )}
                                 <button
@@ -850,6 +873,11 @@ export const Dashboard: React.FC = () => {
                               {req.activeVisit.endTime}
                             </p>
                           )}
+                          {!req.inspectionRespondedAt && (req.inspectionCatalog?.items?.length ?? 0) > 0 && (
+                            <span className="ds-lozenge ds-lozenge-info tnum" style={{ marginTop: '4px' }}>
+                              Borrador {req.inspectionCatalog?.items?.length ?? 0}/67
+                            </span>
+                          )}
                         </div>
                         <StatusBadge status={req.status} />
                       </div>
@@ -876,7 +904,10 @@ export const Dashboard: React.FC = () => {
                               className="ds-btn ds-btn-sm ds-btn-primary"
                               onClick={() => setSelectedInspectionResultId(req.id)}
                             >
-                              Registrar resultado
+                              {req.activeVisit?.status === 'INICIADA' ||
+                              (req.inspectionCatalog?.items?.length ?? 0) > 0
+                                ? 'Continuar inspección'
+                                : 'Completar inspección'}
                             </button>
                           )}
                         <button
@@ -959,13 +990,6 @@ export const Dashboard: React.FC = () => {
         isOpen={!!selectedSubsanateRequest}
         onClose={() => setSelectedSubsanateRequest(null)}
         onSuccess={() => fetchRequests('Subsanación enviada para revisión municipal.')}
-      />
-      <InspectionResultModal
-        key={selectedInspectionResultId ?? 'inspection-closed'}
-        requestId={selectedInspectionResultId}
-        isOpen={!!selectedInspectionResultId}
-        onClose={() => setSelectedInspectionResultId(null)}
-        onSuccess={() => fetchRequests('Resultado de inspección (Anexo 6a) registrado.')}
       />
       <AssignInspectorModal
         key={selectedAssignRequest ? `${selectedAssignRequest.id}-${selectedAssignRequest.activeVisit?.id ?? 'new'}` : 'assign-closed'}

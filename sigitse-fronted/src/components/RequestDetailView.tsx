@@ -12,6 +12,13 @@ import {
 import { riskCriterionOptions } from '../risk-declaration-options';
 import { documentObservationTargetLabel } from '../document-review-options';
 import { inspectionCategoryLabel } from '../inspection-checklist-options';
+import {
+  APPLICANT_CONFORMITY_LABELS,
+  DELIVERY_RECEIPT_LABELS,
+  INSPECTION_BLOCK_META,
+  INSPECTION_CATALOG_VERSION,
+  getCatalogItemMeta,
+} from '../inspection-catalog-67';
 import { PROCEDURE_SHORT_CODE, RISK_LABELS } from '../utils/request-workflow';
 import { AlertCircleIcon, ChevronLeftIcon } from './ui/Icons';
 import { RiskBadge, StatusBadge } from './ui/StatusBadge';
@@ -56,6 +63,8 @@ const ACTION_LABELS: Record<string, string> = {
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
   VISITA_PROGRAMADA: 'Visita de inspección programada',
   VISITA_REPROGRAMADA: 'Visita de inspección reprogramada',
+  VISITA_INICIADA: 'Visita de inspección iniciada',
+  EVIDENCIA_FOTOGRAFICA_ADJUNTADA: 'Evidencia fotográfica adjuntada',
   SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
 };
 
@@ -86,7 +95,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
   const [activeTab, setActiveTab] = useState<DetailTab>('resumen');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [downloadingTarget, setDownloadingTarget] = useState<number | 'cargo' | null>(null);
+  const [downloadingTarget, setDownloadingTarget] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -114,7 +123,7 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
     };
   }, [requestId]);
 
-  const downloadAttachment = async (endpoint: string, filename: string, target: number | 'cargo', fallbackError: string) => {
+  const downloadAttachment = async (endpoint: string, filename: string, target: string, fallbackError: string) => {
     setDownloadingTarget(target);
     setError('');
     try {
@@ -606,7 +615,9 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 </section>
               )}
 
-              {request.inspectionRespondedAt && (
+              {(request.inspectionRespondedAt ||
+                request.inspectionCatalog ||
+                (request.inspectionPhotos && request.inspectionPhotos.length > 0)) && (
                 <section className="ds-panel">
                   <div
                     className="ds-panel-header"
@@ -620,40 +631,255 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                   >
                     <div>
                       <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                        Acta de verificación (Anexo 6a)
+                        Acta de verificación (Anexo 6a · {INSPECTION_CATALOG_VERSION})
                       </h2>
-                      <p className="ds-panel-subtitle">Registrada el {formatDate(request.inspectionRespondedAt)}</p>
+                      <p className="ds-panel-subtitle">
+                        {request.inspectionRespondedAt
+                          ? `Registrada el ${formatDate(request.inspectionRespondedAt)}`
+                          : 'Borrador de verificación en campo en curso'}
+                      </p>
                     </div>
-                    <span
-                      className={`ds-lozenge ${
-                        request.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
-                      }`}
-                    >
-                      {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
-                    </span>
+                    {request.inspectionResult && (
+                      <span
+                        className={`ds-lozenge ${
+                          request.inspectionResult === 'CONFORME' ? 'ds-lozenge-success' : 'ds-lozenge-warning'
+                        }`}
+                      >
+                        {request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}
+                      </span>
+                    )}
                   </div>
-                  <div className="ds-panel-body">
+                  <div className="ds-panel-body" style={{ display: 'grid', gap: 'var(--ds-space-200)' }}>
                     {request.inspectionObservation && (
-                      <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)', marginBottom: 'var(--ds-space-200)' }}>
+                      <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)' }}>
                         <strong style={{ color: 'var(--ds-text-subtle)' }}>Comentario técnico:</strong>{' '}
                         {request.inspectionObservation}
                       </p>
                     )}
-                    {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
-                      <ul className="ds-doc-list">
-                        {request.inspectionChecklist.map((item) => {
-                          const meta = CHECKLIST_STATUS_STYLE[item.status];
-                          return (
-                            <li key={item.code} className="ds-doc-item">
-                              <div className="ds-doc-meta">
-                                <strong>{inspectionCategoryLabel(item.code)}</strong>
-                                {item.detail && <span>{item.detail}</span>}
+
+                    {request.inspectionCatalog ? (
+                      <>
+                        <dl className="ds-kv-grid">
+                          <div>
+                            <dt>¿Riesgo corresponde al local?</dt>
+                            <dd>
+                              {request.inspectionCatalog.preChecks.riskMatchesEstablishment === null
+                                ? 'Pendiente'
+                                : request.inspectionCatalog.preChecks.riskMatchesEstablishment
+                                  ? 'Sí corresponde'
+                                  : 'No corresponde'}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>¿Local implementado?</dt>
+                            <dd>
+                              {request.inspectionCatalog.preChecks.establishmentImplemented === null
+                                ? 'Pendiente'
+                                : request.inspectionCatalog.preChecks.establishmentImplemented
+                                  ? 'Sí implementado'
+                                  : 'No implementado'}
+                            </dd>
+                          </div>
+                          {request.inspectionCatalog.outcome.applicantConformity && (
+                            <div>
+                              <dt>Conformidad del administrado</dt>
+                              <dd>{APPLICANT_CONFORMITY_LABELS[request.inspectionCatalog.outcome.applicantConformity]}</dd>
+                            </div>
+                          )}
+                          {request.inspectionCatalog.outcome.deliveryReceiptStatus && (
+                            <div>
+                              <dt>Constancia de entrega</dt>
+                              <dd>
+                                {DELIVERY_RECEIPT_LABELS[request.inspectionCatalog.outcome.deliveryReceiptStatus]}
+                                {request.inspectionCatalog.outcome.deliveryReceiptNote
+                                  ? ` (${request.inspectionCatalog.outcome.deliveryReceiptNote})`
+                                  : ''}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
+
+                        <div style={{ display: 'grid', gap: '8px', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
+                          {INSPECTION_BLOCK_META.map((meta) => {
+                            const answersInBlock = request.inspectionCatalog!.items.filter(
+                              (item) => getCatalogItemMeta(item.code)?.block === meta.block,
+                            );
+                            const nonConformingCount = answersInBlock.filter(
+                              (item) => item.status === 'NO_CUMPLE',
+                            ).length;
+                            return (
+                              <div
+                                key={meta.block}
+                                style={{
+                                  padding: '10px 12px',
+                                  border: '1px solid var(--ds-border)',
+                                  borderRadius: 'var(--ds-radius-md)',
+                                  background: 'var(--ds-surface-subtle)',
+                                }}
+                              >
+                                <div style={{ fontSize: 'var(--ds-text-label)', fontWeight: 600, color: 'var(--ds-text)' }}>
+                                  {meta.shortTitle}
+                                </div>
+                                <div style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginTop: '2px' }}>
+                                  {answersInBlock.length} respondidos ·{' '}
+                                  <strong style={{ color: nonConformingCount > 0 ? 'var(--ds-text-danger)' : 'var(--ds-text)' }}>
+                                    {nonConformingCount} no cumple
+                                  </strong>
+                                </div>
                               </div>
-                              <span className={`ds-lozenge ${meta.tone}`}>{meta.label}</span>
-                            </li>
-                          );
-                        })}
+                            );
+                          })}
+                        </div>
+
+                        {request.inspectionCatalog.items.some((item) => item.status === 'NO_CUMPLE') && (
+                          <div>
+                            <h3 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, color: 'var(--ds-text-danger)', marginBottom: '8px' }}>
+                              Incumplimientos detectados
+                            </h3>
+                            <ul className="ds-doc-list">
+                              {request.inspectionCatalog.items
+                                .filter((item) => item.status === 'NO_CUMPLE')
+                                .map((item) => {
+                                  const meta = getCatalogItemMeta(item.code);
+                                  return (
+                                    <li key={item.code} className="ds-doc-item">
+                                      <div className="ds-doc-meta">
+                                        <strong>
+                                          {item.code} · {meta?.group ?? 'Verificación'}: {meta?.text ?? ''}
+                                        </strong>
+                                        {item.detail && (
+                                          <span>
+                                            <strong>Hallazgo:</strong> {item.detail}
+                                          </span>
+                                        )}
+                                        {item.noPhotoReason && (
+                                          <span>
+                                            <strong>Imposibilidad fotográfica:</strong> {item.noPhotoReason}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="ds-lozenge ds-lozenge-danger">No cumple</span>
+                                    </li>
+                                  );
+                                })}
+                            </ul>
+                          </div>
+                        )}
+
+                        {request.inspectionCatalog.items.length > 0 && (
+                          <details className="ds-details-collapse">
+                            <summary>
+                              Ver catálogo completo ({request.inspectionCatalog.items.length} ítems respondidos)
+                            </summary>
+                            <div className="ds-details-collapse-body">
+                              <ul className="ds-doc-list">
+                                {request.inspectionCatalog.items.map((item) => {
+                                  const style = CHECKLIST_STATUS_STYLE[item.status];
+                                  const meta = getCatalogItemMeta(item.code);
+                                  return (
+                                    <li key={item.code} className="ds-doc-item">
+                                      <div className="ds-doc-meta">
+                                        <strong>
+                                          {item.code} · {meta?.group ?? 'Verificación'}
+                                        </strong>
+                                        <span>{meta?.text ?? ''}</span>
+                                        {item.detail && <span>Detalle: {item.detail}</span>}
+                                        {item.noPhotoReason && <span>Sin foto: {item.noPhotoReason}</span>}
+                                      </div>
+                                      <span className={`ds-lozenge ${style.tone}`}>{style.label}</span>
+                                    </li>
+                                  );
+                                })}
+                              </ul>
+                            </div>
+                          </details>
+                        )}
+                      </>
+                    ) : (
+                      request.inspectionChecklist &&
+                      request.inspectionChecklist.length > 0 && (
+                        <ul className="ds-doc-list">
+                          {request.inspectionChecklist.map((item) => {
+                            const meta = CHECKLIST_STATUS_STYLE[item.status];
+                            return (
+                              <li key={item.code} className="ds-doc-item">
+                                <div className="ds-doc-meta">
+                                  <strong>{inspectionCategoryLabel(item.code)}</strong>
+                                  {item.detail && <span>{item.detail}</span>}
+                                </div>
+                                <span className={`ds-lozenge ${meta.tone}`}>{meta.label}</span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {((request.inspectionPhotos && request.inspectionPhotos.length > 0) ||
+                request.inspectionCatalog?.outcome?.panelNoPhotoReason) && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Panel fotográfico de inspección
+                      </h2>
+                      <p className="ds-panel-subtitle">
+                        Evidencias gráficas registradas durante la diligencia en campo.
+                      </p>
+                    </div>
+                    <span className="ds-lozenge ds-lozenge-info tnum">
+                      {request.inspectionPhotos?.length ?? 0} foto(s)
+                    </span>
+                  </div>
+                  <div className="ds-panel-body">
+                    {request.inspectionPhotos && request.inspectionPhotos.length > 0 ? (
+                      <ul className="ds-doc-list">
+                        {request.inspectionPhotos.map((photo) => (
+                          <li key={photo.id} className="ds-doc-item">
+                            <div className="ds-doc-meta">
+                              <strong>
+                                {photo.itemCode ? `[${photo.itemCode}] ` : '[Panel general] '}
+                                {photo.caption}
+                              </strong>
+                              <span>
+                                {photo.originalName} · {(photo.size / 1024).toFixed(1)} KB
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="ds-btn ds-btn-sm ds-btn-secondary"
+                              disabled={downloadingTarget !== null}
+                              onClick={() =>
+                                void downloadAttachment(
+                                  `/itse/${requestId}/inspection-photos/${photo.id}/download`,
+                                  photo.originalName,
+                                  `photo-${photo.id}`,
+                                  'No se pudo descargar la fotografía de inspección.',
+                                )
+                              }
+                            >
+                              {downloadingTarget === `photo-${photo.id}` ? 'Descargando...' : 'Descargar foto'}
+                            </button>
+                          </li>
+                        ))}
                       </ul>
+                    ) : (
+                      <p style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text-subtle)' }}>
+                        <strong>Imposibilidad fotográfica registrada:</strong>{' '}
+                        {request.inspectionCatalog?.outcome?.panelNoPhotoReason}
+                      </p>
                     )}
                   </div>
                 </section>
@@ -883,6 +1109,8 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                 !request.documentRequirement &&
                 !(request.visits && request.visits.length > 0) &&
                 !request.inspectionRespondedAt &&
+                !request.inspectionCatalog &&
+                !(request.inspectionPhotos && request.inspectionPhotos.length > 0) &&
                 !request.reviewObservation && (
                   <div className="ds-panel">
                     <div className="ds-panel-body">
@@ -1029,12 +1257,12 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                               void downloadAttachment(
                                 `/itse/${requestId}/documents/${item.id}/download`,
                                 item.originalName,
-                                item.id,
+                                `doc-${item.id}`,
                                 'No se pudo descargar el documento.',
                               )
                             }
                           >
-                            {downloadingTarget === item.id ? 'Descargando...' : 'Descargar'}
+                            {downloadingTarget === `doc-${item.id}` ? 'Descargando...' : 'Descargar'}
                           </button>
                         </li>
                       ))}

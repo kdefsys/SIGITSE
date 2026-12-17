@@ -26,8 +26,10 @@ import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
 import { ReviewItseDto } from './dto/review-itse.dto';
+import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
+import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import {
   asJsonField,
   canAccessItseRequest,
@@ -35,6 +37,7 @@ import {
 } from './itse-access.helper';
 import { ItseDocumentReviewService } from './itse-document-review.service';
 import { ItseDocumentsService } from './itse-documents.service';
+import { ItseInspectionService } from './itse-inspection.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { assertStatusTransition } from './itse-state-machine';
 import { ItseVisitsService } from './itse-visits.service';
@@ -57,6 +60,7 @@ export class ItseService {
     private readonly requestStatusSubject: ItseRequestStatusSubject,
     private readonly documentReviewService: ItseDocumentReviewService,
     private readonly documentsService: ItseDocumentsService,
+    private readonly inspectionService: ItseInspectionService,
     private readonly paymentsService: ItsePaymentsService,
     private readonly visitsService: ItseVisitsService,
     private readonly workflowService: ItseWorkflowService,
@@ -699,6 +703,48 @@ export class ItseService {
     role: Role,
   ) {
     return this.workflowService.recordInspectionResult(id, dto, userId, role);
+  }
+
+  saveInspectionDraft(
+    id: number,
+    dto: SaveInspectionDraftDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.inspectionService.saveDraft(id, dto, userId, role);
+  }
+
+  uploadInspectionPhoto(
+    id: number,
+    file: Express.Multer.File,
+    dto: UploadInspectionPhotoDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.inspectionService.uploadPhoto(id, file, dto, userId, role);
+  }
+
+  deleteInspectionPhoto(
+    id: number,
+    photoId: number,
+    userId: number,
+    role: Role,
+  ) {
+    return this.inspectionService.deletePhoto(id, photoId, userId, role);
+  }
+
+  findInspectionPhotoForDownload(
+    id: number,
+    photoId: number,
+    userId: number,
+    role: Role,
+  ) {
+    return this.inspectionService.findPhotoForDownload(
+      id,
+      photoId,
+      userId,
+      role,
+    );
   }
 
   assignInspector(

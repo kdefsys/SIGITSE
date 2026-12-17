@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
 import { inspectionCategoryLabel } from '../inspection-checklist-options';
+import { getCatalogItemMeta } from '../inspection-catalog-67';
 import type { ItseDocument, ItseRequest } from '../types';
 import { AlertCircleIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
@@ -28,6 +29,8 @@ export const SubsanationModal: React.FC<Props> = ({ request, isOpen, onClose, on
 
   const nonConformingItems =
     request.inspectionChecklist?.filter((item) => item.status === 'NO_CUMPLE') ?? [];
+  const catalogNonConforming =
+    request.inspectionCatalog?.items.filter((item) => item.status === 'NO_CUMPLE') ?? [];
 
   const uploadEvidence = async (file: File) => {
     const lowerName = file.name.toLowerCase();
@@ -116,17 +119,29 @@ export const SubsanationModal: React.FC<Props> = ({ request, isOpen, onClose, on
           <p style={{ whiteSpace: 'pre-wrap' }}>
             {request.reviewObservation || 'Revisa el historial y el acta de inspección para ver los motivos observados.'}
           </p>
-          {nonConformingItems.length > 0 && (
+          {(catalogNonConforming.length > 0 || nonConformingItems.length > 0) && (
             <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid #f5cd47' }}>
               <strong style={{ display: 'block', color: 'var(--ds-text-danger)', marginBottom: '4px' }}>
                 Hallazgos en inspección (Anexo 6a):
               </strong>
               <ul style={{ margin: 0, paddingLeft: '1.15rem', color: 'var(--ds-text-danger)' }}>
-                {nonConformingItems.map((item) => (
-                  <li key={item.code}>
-                    <strong>{inspectionCategoryLabel(item.code)}:</strong> {item.detail ?? 'No cumple'}
-                  </li>
-                ))}
+                {catalogNonConforming.length > 0
+                  ? catalogNonConforming.map((item) => {
+                      const meta = getCatalogItemMeta(item.code);
+                      return (
+                        <li key={item.code}>
+                          <strong>
+                            [{item.code}] {meta?.group ?? 'Verificación'}:
+                          </strong>{' '}
+                          {item.detail ?? 'No cumple'}
+                        </li>
+                      );
+                    })
+                  : nonConformingItems.map((item) => (
+                      <li key={item.code}>
+                        <strong>{inspectionCategoryLabel(item.code)}:</strong> {item.detail ?? 'No cumple'}
+                      </li>
+                    ))}
               </ul>
             </div>
           )}
@@ -171,7 +186,6 @@ export const SubsanationModal: React.FC<Props> = ({ request, isOpen, onClose, on
             <input
               id="subsanation-evidence-file"
               className="ds-input"
-              style={{ paddingTop: '7px', paddingBottom: '7px' }}
               type="file"
               accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
               onChange={(event) => {

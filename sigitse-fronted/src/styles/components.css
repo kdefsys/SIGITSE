@@ -277,6 +277,45 @@
   resize: vertical;
 }
 
+.ds-input[type='file'] {
+  height: var(--ds-control-md);
+  padding: 4px var(--ds-space-100);
+  line-height: 30px;
+  font-size: var(--ds-text-body-sm);
+  color: var(--ds-text-subtle);
+  cursor: pointer;
+}
+
+.ds-input[type='file']::file-selector-button {
+  height: 30px;
+  margin-right: var(--ds-space-150);
+  padding: 0 var(--ds-space-150);
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-xs);
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text);
+  font-family: inherit;
+  font-size: var(--ds-text-body-sm);
+  font-weight: 500;
+  line-height: 1;
+  vertical-align: middle;
+  cursor: pointer;
+  transition:
+    background-color var(--ds-duration-fast) var(--ds-ease-productive),
+    border-color var(--ds-duration-fast) var(--ds-ease-productive);
+}
+
+.ds-input[type='file']::file-selector-button:hover {
+  background: var(--ds-surface-hovered);
+  border-color: var(--ds-border-input-hover);
+}
+
+.ds-input[type='file']:disabled,
+.ds-input[type='file']:disabled::file-selector-button {
+  cursor: not-allowed;
+  color: var(--ds-text-disabled);
+}
+
 .ds-input::placeholder,
 .ds-textarea::placeholder {
   color: var(--ds-text-subtlest);

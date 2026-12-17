@@ -100,6 +100,20 @@ export const itseRequestResponseInclude = {
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
+  inspectionPhotos: {
+    select: {
+      id: true,
+      visitId: true,
+      itemCode: true,
+      caption: true,
+      originalName: true,
+      mimeType: true,
+      size: true,
+      createdAt: true,
+      uploadedBy: { select: { id: true, name: true, email: true } },
+    },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+  },
   history: {
     include: { actor: { select: { id: true, name: true } } },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -175,6 +189,18 @@ export interface InspectionVisitDto {
   scheduledBy: ItseRequestPersonDto | null;
 }
 
+export interface InspectionPhotoDto {
+  id: number;
+  visitId: number | null;
+  itemCode: string | null;
+  caption: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  createdAt: Date;
+  uploadedBy: ItseRequestPersonDto | null;
+}
+
 export interface ItseRequestPaymentDto {
   id: number;
   receiptNumber: string;
@@ -241,6 +267,8 @@ export interface ItseRequestResponseDto {
   inspectionObservation: string | null;
   inspectionRespondedAt: Date | null;
   inspectionChecklist: Prisma.JsonValue | null;
+  inspectionCatalog: Prisma.JsonValue | null;
+  inspectionPhotos: InspectionPhotoDto[];
   reviewObservation: string | null;
   reviewCategories: string[];
   subsanationNote: string | null;
@@ -315,6 +343,8 @@ export function toItseRequestResponseDto(
     inspectionObservation: request.inspectionObservation,
     inspectionRespondedAt: request.inspectionRespondedAt,
     inspectionChecklist: request.inspectionChecklist,
+    inspectionCatalog: request.inspectionCatalogDraft ?? null,
+    inspectionPhotos: request.inspectionPhotos ?? [],
     reviewObservation: request.reviewObservation,
     reviewCategories: request.reviewCategories,
     subsanationNote: request.subsanationNote,

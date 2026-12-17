@@ -227,7 +227,6 @@ export const RespondDocumentRequirementModal: React.FC<Props> = ({
               <input
                 id="subdoc-file"
                 className="ds-input"
-                style={{ paddingTop: '7px', paddingBottom: '7px' }}
                 type="file"
                 accept=".pdf,application/pdf"
                 onChange={(event) => {

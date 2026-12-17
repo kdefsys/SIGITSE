@@ -423,7 +423,6 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
           <input
             id="complete-sworn-file"
             className="ds-input"
-            style={{ paddingTop: '7px', paddingBottom: '7px' }}
             type="file"
             accept=".pdf,application/pdf"
             onChange={(event) => {
