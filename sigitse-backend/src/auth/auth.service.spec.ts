@@ -21,7 +21,7 @@ describe('AuthService', () => {
   const registerPayload = {
     name: user.name,
     email: user.email,
-    password: 'password123',
+    password: 'securepass123',
     documentType: 'DNI' as const,
     documentNumber: '12345678',
     address: 'Av. Prueba 123, San Miguel',
@@ -85,6 +85,20 @@ describe('AuthService', () => {
         documentType: 'DNI',
         documentNumber: '12345',
       }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects registration with a password shorter than 12 characters', async () => {
+    await expect(
+      service.register({ ...registerPayload, password: 'shortpass' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects registration passwords exceeding bcrypt 72-byte limit', async () => {
+    await expect(
+      service.register({ ...registerPayload, password: '🔐'.repeat(19) }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(create).not.toHaveBeenCalled();
   });

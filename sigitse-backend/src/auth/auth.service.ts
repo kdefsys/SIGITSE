@@ -16,6 +16,13 @@ export class AuthService {
   // Registrar un nuevo administrado / usuario
   async register(registerDto: RegisterDto) {
     const { email, password, name, documentType, documentNumber, address, phone, phoneCountry } = registerDto;
+    if (password.length < 12) {
+      throw new BadRequestException('La contraseña debe tener al menos 12 caracteres.');
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('La contraseña no puede superar 72 bytes.');
+    }
+
     const normalizedDocumentType = documentType.trim().toUpperCase();
     const normalizedDocumentNumber = documentNumber.trim().toUpperCase();
     if (normalizedDocumentType === 'DNI' && !/^\d{8}$/.test(normalizedDocumentNumber)) {
