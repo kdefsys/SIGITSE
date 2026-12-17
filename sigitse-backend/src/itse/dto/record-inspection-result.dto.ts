@@ -4,6 +4,7 @@ import {
   IsEnum,
   IsIn,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
   MaxLength,
@@ -45,4 +46,8 @@ export class RecordInspectionResultDto {
   @ValidateNested({ each: true })
   @Type(() => InspectionChecklistItemDto)
   checklist?: InspectionChecklistItemDto[];
+
+  @IsOptional()
+  @IsObject()
+  catalogInspection?: Record<string, unknown>;
 }

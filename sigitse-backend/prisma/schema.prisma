@@ -131,6 +131,7 @@ model User {
   resolvedDocObservations  DocumentObservation[] @relation("DocumentObservationResolver")
   inspectorVisits          InspectionVisit[]     @relation("VisitInspector")
   scheduledVisits          InspectionVisit[]     @relation("VisitScheduler")
+  inspectionPhotos         InspectionPhoto[]     @relation("InspectionPhotoAuthor")
 
   @@unique([documentType, documentNumber])
 }
@@ -182,12 +183,14 @@ model ItseRequest {
   inspectionObservation        String?
   inspectionRespondedAt        DateTime?
   inspectionChecklist          Json?
+  inspectionCatalogDraft       Json?
   reviewObservation            String?
   reviewCategories             String[]                @default([])
   subsanationNote              String?
   subsanationSubmittedAt       DateTime?
   documentRequirement          DocumentRequirement?
   visits                       InspectionVisit[]
+  inspectionPhotos             InspectionPhoto[]
   documents                    Document[]
   payments                     Payment[]
   history                      ItseRequestHistory[]
@@ -320,9 +323,31 @@ model InspectionVisit {
   followUpVisits InspectionVisit[] @relation("VisitLineage")
   scheduledById Int?
   scheduledBy   User?             @relation("VisitScheduler", fields: [scheduledById], references: [id], onDelete: SetNull)
+  photos        InspectionPhoto[]
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 
   @@index([inspectorId, scheduledDate, status])
   @@index([itseRequestId, createdAt])
+}
+
+model InspectionPhoto {
+  id            Int              @id @default(autoincrement())
+  itseRequestId Int
+  itseRequest   ItseRequest      @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  visitId       Int?
+  visit         InspectionVisit? @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  itemCode      String?          @db.VarChar(16)
+  caption       String
+  filename      String
+  originalName  String
+  mimeType      String
+  size          Int
+  path          String
+  uploadedById  Int?
+  uploadedBy    User?            @relation("InspectionPhotoAuthor", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime         @default(now())
+
+  @@index([itseRequestId, createdAt])
+  @@index([visitId])
 }

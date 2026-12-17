@@ -26,11 +26,54 @@ export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
 export type RiskLevel = 'BAJO' | 'MEDIO' | 'ALTO' | 'MUY_ALTO';
 export type RiskAdditionalFactorCode = 'GLP_OR_FUEL' | 'BOILER';
 export type InspectionChecklistStatus = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA';
+export type InspectionCatalogBlock =
+  | 'INCENDIO'
+  | 'COLAPSO'
+  | 'OTROS_RIESGOS'
+  | 'OBSERVACIONES_MENORES';
+export type ApplicantConformity = 'CONFORME' | 'DISCONFORME' | 'NO_PRESENTE';
+export type DeliveryReceiptStatus = 'ENTREGADO' | 'IMPOSIBLE_ENTREGAR';
 
 export interface InspectionChecklistItem {
   code: string;
   status: InspectionChecklistStatus;
   detail?: string | null;
+}
+
+export interface InspectionCatalogItemAnswer {
+  code: string;
+  status: InspectionChecklistStatus;
+  detail: string | null;
+  noPhotoReason: string | null;
+}
+
+export interface InspectionCatalogPayload {
+  catalogVersion: 'CAT-ITSE-POST-2018';
+  preChecks: {
+    riskMatchesEstablishment: boolean | null;
+    establishmentImplemented: boolean | null;
+  };
+  items: InspectionCatalogItemAnswer[];
+  outcome: {
+    applicantConformity: ApplicantConformity | null;
+    deliveryReceiptStatus: DeliveryReceiptStatus | null;
+    deliveryReceiptNote: string | null;
+    panelNoPhotoReason: string | null;
+    compliesRelevantSafety: boolean | null;
+    hasMinorObservations: boolean | null;
+  };
+}
+
+export interface InspectionPhoto {
+  id: number;
+  visitId?: number | null;
+  itemCode?: string | null;
+  caption: string;
+  originalName: string;
+  mimeType: string;
+  size: number;
+  createdAt: string;
+  uploadedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
 }
 
 export interface RiskMatrixMatchedCriterion {
@@ -240,6 +283,8 @@ export interface ItseRequest {
   inspectionObservation?: string | null;
   inspectionRespondedAt?: string | null;
   inspectionChecklist?: InspectionChecklistItem[] | null;
+  inspectionCatalog?: InspectionCatalogPayload | null;
+  inspectionPhotos?: InspectionPhoto[];
   reviewObservation?: string | null;
   reviewCategories?: string[];
   subsanationNote?: string | null;

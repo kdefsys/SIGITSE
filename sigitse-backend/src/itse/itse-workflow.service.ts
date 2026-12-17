@@ -27,6 +27,7 @@ import {
   validateInspectionChecklist,
   validateReviewCategories,
 } from './inspection-checklist';
+import { validateInspectionCatalogFinal } from './inspection-catalog';
 import {
   asJsonField,
   buildRequestAccessWhere,
@@ -171,9 +172,33 @@ export class ItseWorkflowService {
       dto.checklist !== undefined
         ? validateInspectionChecklist(dto.checklist, dto.result)
         : undefined;
-    const checklistSummary = validatedChecklist
-      ? formatInspectionChecklistSummary(validatedChecklist)
-      : null;
+
+    let validatedCatalog:
+      | ReturnType<typeof validateInspectionCatalogFinal>
+      | undefined;
+    if (dto.catalogInspection !== undefined) {
+      const photos = await this.prisma.inspectionPhoto.findMany({
+        where: { itseRequestId: id },
+        select: { itemCode: true },
+      });
+      const linkedCodes = new Set(
+        photos
+          .map((photo) => photo.itemCode)
+          .filter((code): code is string => Boolean(code)),
+      );
+      validatedCatalog = validateInspectionCatalogFinal(
+        dto.catalogInspection,
+        dto.result,
+        linkedCodes,
+        photos.length,
+      );
+    }
+
+    const checklistSummary =
+      validatedCatalog?.summary ??
+      (validatedChecklist
+        ? formatInspectionChecklistSummary(validatedChecklist)
+        : null);
 
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.itseRequest.update({
@@ -184,6 +209,9 @@ export class ItseWorkflowService {
           inspectionRespondedAt: new Date(),
           ...(validatedChecklist !== undefined
             ? { inspectionChecklist: asJsonField(validatedChecklist) }
+            : {}),
+          ...(validatedCatalog !== undefined
+            ? { inspectionCatalogDraft: asJsonField(validatedCatalog.payload) }
             : {}),
         },
       });

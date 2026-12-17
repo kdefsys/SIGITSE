@@ -5,6 +5,10 @@ import {
   inspectionCategoryLabel,
   inspectionChecklistOptions,
 } from '../inspection-checklist-options';
+import {
+  INSPECTION_CATALOG_VERSION,
+  getCatalogItemMeta,
+} from '../inspection-catalog-67';
 import { RequestStatus, type ItseRequest } from '../types';
 import { STATUS_LABELS } from '../utils/request-workflow';
 import { AlertCircleIcon } from './ui/Icons';
@@ -25,6 +29,16 @@ const statusTag: Record<'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA', string> = {
 
 function buildInitialObservation(request: ItseRequest | null): string {
   if (!request) return '';
+  const catalogFailedLines =
+    request.inspectionCatalog?.items
+      ?.filter((item) => item.status === 'NO_CUMPLE')
+      .map((item) => {
+        const meta = getCatalogItemMeta(item.code);
+        return `- [${item.code}] ${meta?.group ?? 'Verificación'}: ${item.detail || 'Incumplimiento observado'}`;
+      }) ?? [];
+  if (catalogFailedLines.length > 0) {
+    return `${catalogFailedLines.join('\n')}${request.inspectionObservation ? `\n\nDetalle adicional: ${request.inspectionObservation}` : ''}`;
+  }
   const failedLines =
     request.inspectionChecklist
       ?.filter((item) => item.status === 'NO_CUMPLE')
@@ -52,6 +66,8 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
   if (!isOpen || !request) return null;
 
   const nonConforming = request.inspectionChecklist?.filter((item) => item.status === 'NO_CUMPLE') ?? [];
+  const catalogNonConforming =
+    request.inspectionCatalog?.items.filter((item) => item.status === 'NO_CUMPLE') ?? [];
 
   const toggleCategory = (code: string) => {
     setObservationCategories((current) =>
@@ -154,6 +170,46 @@ export const ReviewModal: React.FC<Props> = ({ request, isOpen, onClose, onSucce
               new Date(request.inspectionRespondedAt),
             )}
           </p>
+
+          {request.inspectionCatalog && (
+            <div style={{ margin: '8px 0', display: 'grid', gap: '6px' }}>
+              <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
+                <strong style={{ color: 'var(--ds-text)' }}>Catálogo {INSPECTION_CATALOG_VERSION}:</strong>{' '}
+                {request.inspectionCatalog.items.length} ítems respondidos ·{' '}
+                {catalogNonConforming.length} incumplimiento(s) ·{' '}
+                {request.inspectionPhotos?.length ?? 0} foto(s) en panel
+              </p>
+              <p style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
+                Riesgo corresponde:{' '}
+                {request.inspectionCatalog.preChecks.riskMatchesEstablishment ? 'Sí' : 'No'} · Local implementado:{' '}
+                {request.inspectionCatalog.preChecks.establishmentImplemented ? 'Sí' : 'No'} · Conformidad:{' '}
+                {request.inspectionCatalog.outcome.applicantConformity ?? 'Pendiente'} · Entrega:{' '}
+                {request.inspectionCatalog.outcome.deliveryReceiptStatus ?? 'Pendiente'}
+              </p>
+              {catalogNonConforming.length > 0 && (
+                <ul
+                  style={{
+                    margin: '4px 0 0',
+                    paddingLeft: '1.15rem',
+                    fontSize: 'var(--ds-text-body-sm)',
+                    color: 'var(--ds-text-danger)',
+                  }}
+                >
+                  {catalogNonConforming.map((item) => {
+                    const meta = getCatalogItemMeta(item.code);
+                    return (
+                      <li key={item.code} style={{ marginBottom: '3px' }}>
+                        <strong>
+                          [{item.code}] {meta?.group ?? 'Verificación'}:
+                        </strong>{' '}
+                        {item.detail || 'Incumplimiento observado'}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
 
           {nonConforming.length > 0 && (
             <ul
