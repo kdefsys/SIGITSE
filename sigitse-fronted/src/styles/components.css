@@ -1323,18 +1323,18 @@
   }
 
   .ds-sidenav {
+    display: none;
     position: fixed;
     top: var(--ds-shell-height);
     bottom: 0;
     left: 0;
     z-index: 45;
     width: min(260px, 82vw);
-    transform: translateX(-100%);
-    transition: transform var(--ds-duration-moderate) var(--ds-ease-productive);
+    box-shadow: var(--ds-shadow-overlay);
   }
 
   .ds-sidenav-open {
-    transform: translateX(0);
+    display: flex;
   }
 
   .ds-workspace-main {
