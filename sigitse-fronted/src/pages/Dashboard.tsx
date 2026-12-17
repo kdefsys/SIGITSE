@@ -10,6 +10,7 @@ import { CreateRequestModal } from '../components/CreateRequestModal';
 import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
 import { CompleteSubmissionModal } from '../components/CompleteSubmissionModal';
 import { ReviewModal } from '../components/ReviewModal';
+import { SubsanationModal } from '../components/SubsanationModal';
 import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailModal } from '../components/RequestDetailModal';
@@ -55,7 +56,8 @@ export const Dashboard: React.FC = () => {
   const [selectedDraft, setSelectedDraft] = useState<ItseRequest | null>(null);
   const [selectedClassifyRequest, setSelectedClassifyRequest] = useState<ItseRequest | null>(null);
   const [selectedCompleteRequest, setSelectedCompleteRequest] = useState<ItseRequest | null>(null);
-  const [selectedReviewId, setSelectedReviewId] = useState<number | null>(null);
+  const [selectedReviewRequest, setSelectedReviewRequest] = useState<ItseRequest | null>(null);
+  const [selectedSubsanateRequest, setSelectedSubsanateRequest] = useState<ItseRequest | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignId, setSelectedAssignId] = useState<number | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
@@ -602,6 +604,22 @@ export const Dashboard: React.FC = () => {
                             </button>
                           )}
 
+                          {user?.role === Role.ADMINISTRADO && req.status === 'OBSERVADO' && (
+                            <button
+                              onClick={() => setSelectedSubsanateRequest(req)}
+                              style={{
+                                background: '#d97706',
+                                color: '#fff',
+                                border: 'none',
+                                padding: '0.4rem 0.8rem',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Subsanar observaciones
+                            </button>
+                          )}
+
                           {user?.role === Role.FUNCIONARIO && req.status === 'POR_CLASIFICAR' && (
                             <button
                               onClick={() => setSelectedClassifyRequest(req)}
@@ -620,7 +638,7 @@ export const Dashboard: React.FC = () => {
 
                           {user?.role === Role.FUNCIONARIO && ['PENDIENTE', 'EN_REVISION', 'OBSERVADO'].includes(req.status) && (
                             <button
-                              onClick={() => setSelectedReviewId(req.id)}
+                              onClick={() => setSelectedReviewRequest(req)}
                               style={{
                                 background: '#0284c7',
                                 color: '#fff',
@@ -697,22 +715,22 @@ export const Dashboard: React.FC = () => {
         onClose={() => setSelectedCompleteRequest(null)}
         onSuccess={fetchRequests}
       />
-      {(() => {
-        const selectedReviewCanApprove = Boolean(
-          requests.find((request) => request.id === selectedReviewId)?.inspectionRespondedAt,
-        );
-        return (
-          <ReviewModal
-            key={`${selectedReviewId ?? 'none'}-${selectedReviewCanApprove}`}
-            requestId={selectedReviewId}
-            canApprove={selectedReviewCanApprove}
-            isOpen={!!selectedReviewId}
-            onClose={() => setSelectedReviewId(null)}
-            onSuccess={fetchRequests}
-          />
-        );
-      })()}
+      <ReviewModal
+        key={selectedReviewRequest?.id ?? 'review-closed'}
+        request={selectedReviewRequest}
+        isOpen={!!selectedReviewRequest}
+        onClose={() => setSelectedReviewRequest(null)}
+        onSuccess={fetchRequests}
+      />
+      <SubsanationModal
+        key={selectedSubsanateRequest?.id ?? 'subsanate-closed'}
+        request={selectedSubsanateRequest}
+        isOpen={!!selectedSubsanateRequest}
+        onClose={() => setSelectedSubsanateRequest(null)}
+        onSuccess={fetchRequests}
+      />
       <InspectionResultModal
+        key={selectedInspectionResultId ?? 'inspection-closed'}
         requestId={selectedInspectionResultId}
         isOpen={!!selectedInspectionResultId}
         onClose={() => setSelectedInspectionResultId(null)}

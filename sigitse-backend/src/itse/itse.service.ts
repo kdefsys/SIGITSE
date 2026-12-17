@@ -44,6 +44,13 @@ import {
 } from './academic-notice';
 import { removeUploadedFile, validatePdfFile } from './pdf-validation';
 import { getProcedureFee } from './payment-catalog';
+import { SubsanateRequestDto } from './dto/subsanate-request.dto';
+import {
+  formatInspectionChecklistSummary,
+  getInspectionCategoryLabel,
+  validateInspectionChecklist,
+  validateReviewCategories,
+} from './inspection-checklist';
 
 const HISTORY_ACTION = {
   CLASSIFICATION_REQUESTED: 'CLASIFICACION_SOLICITADA',
@@ -54,6 +61,7 @@ const HISTORY_ACTION = {
   PAYMENT_ANNULLED: 'PAGO_ANULADO',
   INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
   INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
+  SUBSANATION_SUBMITTED: 'SUBSANACION_ENVIADA',
   STATUS_CHANGED: 'ESTADO_ACTUALIZADO',
 } as const;
 
@@ -720,11 +728,30 @@ export class ItseService {
         'Debes indicar el motivo de la observación o rechazo.',
       );
     }
+    const normalizedCategories =
+      reviewDto.action !== ReviewAction.APROBAR &&
+      reviewDto.observationCategories?.length
+        ? validateReviewCategories(reviewDto.observationCategories)
+        : [];
+    const categoryText =
+      normalizedCategories.length > 0
+        ? `Categorías: ${normalizedCategories.map(getInspectionCategoryLabel).join(', ')}.`
+        : null;
 
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.update({
         where: this.accessWhere(id, userId, role),
-        data: { status: reviewDto.action },
+        data: {
+          status: reviewDto.action,
+          reviewObservation:
+            reviewDto.action === ReviewAction.APROBAR
+              ? null
+              : (observation ?? null),
+          reviewCategories:
+            reviewDto.action === ReviewAction.APROBAR
+              ? []
+              : normalizedCategories,
+        },
       });
       await this.requestStatusSubject.notify({
         transaction,
@@ -733,6 +760,7 @@ export class ItseService {
         action: HISTORY_ACTION.STATUS_CHANGED,
         description: [
           `Estado actualizado de ${currentRequest.status} a ${request.status}.`,
+          categoryText,
           observation ? `Observación: ${observation}` : null,
         ]
           .filter(Boolean)
@@ -742,6 +770,64 @@ export class ItseService {
       });
       return request;
     });
+  }
+
+  async submitSubsanation(
+    id: number,
+    dto: SubsanateRequestDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.ADMINISTRADO) {
+      throw new ForbiddenException(
+        'Solo el propietario puede enviar la subsanación de observaciones.',
+      );
+    }
+    const currentRequest = await this.prisma.itseRequest.findFirst({
+      where: this.accessWhere(id, userId, role),
+      select: { id: true, status: true },
+    });
+    if (!currentRequest) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+    if (currentRequest.status !== RequestStatus.OBSERVADO) {
+      throw new ConflictException(
+        'Solo puedes subsanar solicitudes que se encuentren en estado Observado.',
+      );
+    }
+
+    const note = dto.note.trim();
+    if (!note) {
+      throw new BadRequestException(
+        'Describe las acciones realizadas para subsanar las observaciones.',
+      );
+    }
+
+    await this.prisma.$transaction(async (transaction) => {
+      await transaction.itseRequest.update({
+        where: { id },
+        data: {
+          status: RequestStatus.PENDIENTE,
+          subsanationNote: note,
+          subsanationSubmittedAt: new Date(),
+          inspectionResult: null,
+          inspectionObservation: null,
+          inspectionRespondedAt: null,
+          inspectionChecklist: Prisma.DbNull,
+        },
+      });
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: id,
+        actorId: userId,
+        action: HISTORY_ACTION.SUBSANATION_SUBMITTED,
+        description: `El administrado envió subsanación de observaciones: ${note}`,
+        fromStatus: RequestStatus.OBSERVADO,
+        toStatus: RequestStatus.PENDIENTE,
+      });
+    });
+
+    return this.findOne(id, userId, role);
   }
 
   async registerPayment(
@@ -967,6 +1053,14 @@ export class ItseService {
     }
 
     const observation = dto.observation.trim();
+    const validatedChecklist =
+      dto.checklist !== undefined
+        ? validateInspectionChecklist(dto.checklist, dto.result)
+        : undefined;
+    const checklistSummary = validatedChecklist
+      ? formatInspectionChecklistSummary(validatedChecklist)
+      : null;
+
     return this.prisma.$transaction(async (transaction) => {
       const updated = await transaction.itseRequest.update({
         where: { id },
@@ -974,6 +1068,9 @@ export class ItseService {
           inspectionResult: dto.result,
           inspectionObservation: observation,
           inspectionRespondedAt: new Date(),
+          ...(validatedChecklist !== undefined
+            ? { inspectionChecklist: asJsonField(validatedChecklist) }
+            : {}),
         },
       });
       await transaction.itseRequestHistory.create({
@@ -981,7 +1078,13 @@ export class ItseService {
           requestId: id,
           actorId: userId,
           action: HISTORY_ACTION.INSPECTION_RECORDED,
-          description: `Resultado del inspector: ${dto.result === InspectionResult.CONFORME ? 'conforme' : 'con observaciones'}. ${observation}`,
+          description: [
+            `Resultado del inspector: ${dto.result === InspectionResult.CONFORME ? 'conforme' : 'con observaciones'}.`,
+            checklistSummary,
+            observation,
+          ]
+            .filter(Boolean)
+            .join(' '),
         },
       });
       return updated;
@@ -1036,6 +1139,7 @@ export class ItseService {
           inspectionResult: null,
           inspectionObservation: null,
           inspectionRespondedAt: null,
+          inspectionChecklist: Prisma.DbNull,
         },
       });
       await transaction.itseRequestHistory.create({

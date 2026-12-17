@@ -23,6 +23,13 @@ export const RequestStatus = {
 export type RequestStatus = (typeof RequestStatus)[keyof typeof RequestStatus];
 export type RiskLevel = 'BAJO' | 'MEDIO' | 'ALTO' | 'MUY_ALTO';
 export type RiskAdditionalFactorCode = 'GLP_OR_FUEL' | 'BOILER';
+export type InspectionChecklistStatus = 'CUMPLE' | 'NO_CUMPLE' | 'NO_APLICA';
+
+export interface InspectionChecklistItem {
+  code: string;
+  status: InspectionChecklistStatus;
+  detail?: string | null;
+}
 
 export interface RiskMatrixMatchedCriterion {
   code: string;
@@ -153,6 +160,11 @@ export interface ItseRequest {
   inspectionResult?: 'CONFORME' | 'CON_OBSERVACIONES' | null;
   inspectionObservation?: string | null;
   inspectionRespondedAt?: string | null;
+  inspectionChecklist?: InspectionChecklistItem[] | null;
+  reviewObservation?: string | null;
+  reviewCategories?: string[];
+  subsanationNote?: string | null;
+  subsanationSubmittedAt?: string | null;
   description?: string;
   inspectorId?: number;
   payment?: Payment | null;

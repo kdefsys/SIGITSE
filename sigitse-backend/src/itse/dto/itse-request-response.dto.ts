@@ -129,6 +129,11 @@ export interface ItseRequestResponseDto {
   inspectionResult: ItseRequestResponseRecord['inspectionResult'];
   inspectionObservation: string | null;
   inspectionRespondedAt: Date | null;
+  inspectionChecklist: Prisma.JsonValue | null;
+  reviewObservation: string | null;
+  reviewCategories: string[];
+  subsanationNote: string | null;
+  subsanationSubmittedAt: Date | null;
   inspectorId: number | null;
   user: ItseRequestPersonDto;
   inspector: ItseRequestPersonDto | null;
@@ -185,6 +190,11 @@ export function toItseRequestResponseDto(
     inspectionResult: request.inspectionResult,
     inspectionObservation: request.inspectionObservation,
     inspectionRespondedAt: request.inspectionRespondedAt,
+    inspectionChecklist: request.inspectionChecklist,
+    reviewObservation: request.reviewObservation,
+    reviewCategories: request.reviewCategories,
+    subsanationNote: request.subsanationNote,
+    subsanationSubmittedAt: request.subsanationSubmittedAt,
     inspectorId: request.inspectorId,
     user: request.user,
     inspector: request.inspector,

@@ -35,6 +35,7 @@ import { ClassifyRiskDto } from './dto/classify-risk.dto';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
+import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import type { Request } from 'express';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 
@@ -236,6 +237,22 @@ export class ItseController {
         type: document.mimeType,
         disposition: `attachment; filename*=UTF-8''${filename}`,
       },
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/subsanar')
+  submitSubsanation(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SubsanateRequestDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.submitSubsanation(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
     );
   }
 

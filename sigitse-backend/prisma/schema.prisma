@@ -139,6 +139,11 @@ model ItseRequest {
   inspectionResult             InspectionResult?
   inspectionObservation        String?
   inspectionRespondedAt        DateTime?
+  inspectionChecklist          Json?
+  reviewObservation            String?
+  reviewCategories             String[]                @default([])
+  subsanationNote              String?
+  subsanationSubmittedAt       DateTime?
   documents                    Document[]
   payments                     Payment[]
   history                      ItseRequestHistory[]

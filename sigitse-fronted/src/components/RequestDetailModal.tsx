@@ -11,6 +11,7 @@ import {
   SIMULATED_PAYMENT_NOTICE,
 } from '../itse-options';
 import { riskCriterionOptions } from '../risk-declaration-options';
+import { inspectionCategoryLabel } from '../inspection-checklist-options';
 
 interface Props {
   requestId: number | null;
@@ -42,6 +43,7 @@ const ACTION_LABELS: Record<string, string> = {
   DECLARACION_JURADA_ADJUNTADA: 'Declaración jurada adjuntada',
   PAGO_ANULADO: 'Pago simulado anulado',
   RESULTADO_INSPECCION_REGISTRADO: 'Resultado de inspección registrado',
+  SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
 };
 
 function readableAction(action: string) {
@@ -359,6 +361,58 @@ export const RequestDetailModal: React.FC<Props> = ({ requestId, onClose }) => {
                   <div><dt>Resultado</dt><dd>{request.inspectionResult === 'CONFORME' ? 'Conforme' : 'Con observaciones'}</dd></div>
                   <div><dt>Registrado</dt><dd>{formatDate(request.inspectionRespondedAt)}</dd></div>
                   <div className="request-detail-description"><dt>Comentario técnico</dt><dd>{request.inspectionObservation}</dd></div>
+                </dl>
+                {request.inspectionChecklist && request.inspectionChecklist.length > 0 && (
+                  <div style={{ marginTop: '0.85rem' }}>
+                    <h4>Verificación por categorías (Anexo 6a)</h4>
+                    <ul className="request-document-list">
+                      {request.inspectionChecklist.map((item) => (
+                        <li key={item.code}>
+                          <div>
+                            <strong>{inspectionCategoryLabel(item.code)}</strong>
+                            <span>
+                              {item.status === 'CUMPLE'
+                                ? 'Cumple'
+                                : item.status === 'NO_CUMPLE'
+                                  ? 'No cumple'
+                                  : 'No aplica'}
+                              {item.detail ? ` — ${item.detail}` : ''}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {(request.reviewObservation || (request.reviewCategories && request.reviewCategories.length > 0)) && (
+              <section className="request-detail-section">
+                <h3>Observaciones del dictamen</h3>
+                {request.reviewCategories && request.reviewCategories.length > 0 && (
+                  <ul className="request-document-list" style={{ marginBottom: '0.6rem' }}>
+                    {request.reviewCategories.map((code) => (
+                      <li key={code}>
+                        <div><strong>{inspectionCategoryLabel(code)}</strong></div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {request.reviewObservation && (
+                  <p className="request-detail-message" style={{ color: '#0f172a', whiteSpace: 'pre-wrap' }}>
+                    {request.reviewObservation}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {request.subsanationSubmittedAt && request.subsanationNote && (
+              <section className="request-detail-section">
+                <h3>Subsanación del administrado</h3>
+                <dl className="request-detail-grid">
+                  <div><dt>Enviada el</dt><dd>{formatDate(request.subsanationSubmittedAt)}</dd></div>
+                  <div className="request-detail-description"><dt>Acciones declaradas</dt><dd>{request.subsanationNote}</dd></div>
                 </dl>
               </section>
             )}

@@ -50,6 +50,7 @@ La API organiza sus rutas alrededor de recursos y usa métodos HTTP para consult
 | `POST` | `/itse/:id/sworn-declaration` | Administrado | Adjuntar Declaración Jurada (Anexo 4) en PDF |
 | `GET` | `/itse/:id/documents/:documentId/download` | Administrado, funcionario o inspector | Descargar un documento |
 | `PATCH` | `/itse/:id/review` | Funcionario | Emitir dictamen |
+| `POST` | `/itse/:id/subsanar` | Administrado | Subsanar observaciones de un expediente observado |
 | `PATCH` | `/itse/:id/assign-inspector` | Funcionario | Asignar un inspector |
 | `PATCH` | `/itse/:id/inspection-result` | Inspector asignado | Registrar resultado |
 | `POST` | `/itse/:id/payment` | Administrado | Simular el pago de la tasa clasificada |
