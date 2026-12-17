@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 
@@ -30,6 +31,11 @@ async function bootstrap() {
 
   app.enableCors({
     origin: parsedFrontendOrigin.origin,
+  });
+
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
   });
 
   // Validación global de DTOs con sanitización de campos extras

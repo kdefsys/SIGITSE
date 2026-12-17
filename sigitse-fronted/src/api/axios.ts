@@ -1,4 +1,9 @@
 import axios from 'axios';
+import {
+  AUTH_EXPIRED_EVENT,
+  clearStoredSession,
+  TOKEN_STORAGE_KEY,
+} from '../context/auth-storage';
 
 const configuredApiBaseUrl =
   import.meta.env.VITE_API_BASE_URL ??
@@ -27,16 +32,33 @@ const api = axios.create({
   baseURL: configuredApiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
+    'Cache-Control': 'no-cache',
   },
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('token');
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
 
   return config;
 });
+
+api.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      const requestUrl = error.config?.url ?? '';
+      const isAuthEndpoint =
+        requestUrl.includes('/auth/login') || requestUrl.includes('/auth/register');
+      if (!isAuthEndpoint) {
+        clearStoredSession(localStorage);
+        window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+      }
+    }
+    return Promise.reject(error);
+  },
+);
 
 export default api;

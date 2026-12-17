@@ -35,6 +35,25 @@ import {
   UsersIcon,
 } from '../components/ui/Icons';
 
+const UNEXPECTED_API_RESPONSE_MESSAGE =
+  'La API devolvió una respuesta inesperada. Verifica que el backend de SIGITSE esté activo y recarga la página.';
+
+function assertArrayResponse<T>(data: unknown): T[] {
+  if (!Array.isArray(data)) {
+    throw new Error(UNEXPECTED_API_RESPONSE_MESSAGE);
+  }
+  return data as T[];
+}
+
+function isValidApplicantProfile(data: unknown): data is ApplicantProfile {
+  return (
+    typeof data === 'object' &&
+    data !== null &&
+    !Array.isArray(data) &&
+    typeof (data as Partial<ApplicantProfile>).email === 'string'
+  );
+}
+
 const ROLE_LABELS: Record<User['role'], string> = {
   [Role.ADMINISTRADO]: 'Administrado',
   [Role.INSPECTOR]: 'Inspector',
@@ -81,10 +100,14 @@ export const Dashboard: React.FC = () => {
     setRequestsError('');
     try {
       const response = await api.get<ItseRequest[]>('/itse');
-      setRequests(response.data);
+      setRequests(assertArrayResponse<ItseRequest>(response.data));
     } catch (err) {
       console.error('Error al cargar solicitudes', err);
-      setRequestsError('No se pudieron cargar los expedientes. Verifica tu conexión.');
+      setRequestsError(
+        err instanceof Error && err.message === UNEXPECTED_API_RESPONSE_MESSAGE
+          ? UNEXPECTED_API_RESPONSE_MESSAGE
+          : 'No se pudieron cargar los expedientes. Verifica tu conexión.',
+      );
     } finally {
       setLoading(false);
     }
@@ -94,8 +117,12 @@ export const Dashboard: React.FC = () => {
     setDraftsError('');
     try {
       const response = await api.get<ItseRequest[]>('/itse/drafts');
-      setDrafts(response.data);
+      setDrafts(assertArrayResponse<ItseRequest>(response.data));
     } catch (error) {
+      if (error instanceof Error && error.message === UNEXPECTED_API_RESPONSE_MESSAGE) {
+        setDraftsError(UNEXPECTED_API_RESPONSE_MESSAGE);
+        return;
+      }
       const message = isAxiosError<{ message?: string | string[] }>(error)
         ? error.response?.data?.message
         : undefined;
@@ -113,10 +140,17 @@ export const Dashboard: React.FC = () => {
   const fetchProfile = async () => {
     try {
       const response = await api.get<ApplicantProfile>('/users/me');
+      if (!isValidApplicantProfile(response.data)) {
+        throw new Error(UNEXPECTED_API_RESPONSE_MESSAGE);
+      }
       setProfile(response.data);
       setProfileError('');
-    } catch {
-      setProfileError('No se pudo cargar el perfil.');
+    } catch (err) {
+      setProfileError(
+        err instanceof Error && err.message === UNEXPECTED_API_RESPONSE_MESSAGE
+          ? UNEXPECTED_API_RESPONSE_MESSAGE
+          : 'No se pudo cargar el perfil.',
+      );
     }
   };
 
@@ -127,23 +161,30 @@ export const Dashboard: React.FC = () => {
       try {
         if (user?.role === Role.ADMIN) {
           const response = await api.get<AdminUser[]>('/admin/users');
-          if (active) setUsers(response.data);
+          const list = assertArrayResponse<AdminUser>(response.data);
+          if (active) setUsers(list);
         } else {
           const response = await api.get<ItseRequest[]>('/itse');
-          if (active) setRequests(response.data);
+          const list = assertArrayResponse<ItseRequest>(response.data);
+          if (active) setRequests(list);
           if (user?.role === Role.ADMINISTRADO) {
             const draftResponse = await api.get<ItseRequest[]>('/itse/drafts');
-            if (active) setDrafts(draftResponse.data);
+            const draftList = assertArrayResponse<ItseRequest>(draftResponse.data);
+            if (active) setDrafts(draftList);
           }
         }
       } catch (error) {
         if (!active) return;
+        const contractError =
+          error instanceof Error && error.message === UNEXPECTED_API_RESPONSE_MESSAGE
+            ? UNEXPECTED_API_RESPONSE_MESSAGE
+            : null;
         if (user?.role === Role.ADMIN) {
-          setUsersError('No se pudo cargar la lista de usuarios.');
+          setUsersError(contractError ?? 'No se pudo cargar la lista de usuarios.');
         } else {
-          setRequestsError('No se pudieron cargar los expedientes.');
+          setRequestsError(contractError ?? 'No se pudieron cargar los expedientes.');
           if (user?.role === Role.ADMINISTRADO) {
-            setDraftsError('No se pudieron cargar los borradores.');
+            setDraftsError(contractError ?? 'No se pudieron cargar los borradores.');
           }
         }
         console.error('Error al cargar datos iniciales', error);
@@ -163,9 +204,11 @@ export const Dashboard: React.FC = () => {
     setUsersError('');
     try {
       const response = await api.get<AdminUser[]>('/admin/users');
-      setUsers(response.data);
+      setUsers(assertArrayResponse<AdminUser>(response.data));
     } catch (error) {
-      if (isAxiosError<{ message?: string | string[] }>(error)) {
+      if (error instanceof Error && error.message === UNEXPECTED_API_RESPONSE_MESSAGE) {
+        setUsersError(UNEXPECTED_API_RESPONSE_MESSAGE);
+      } else if (isAxiosError<{ message?: string | string[] }>(error)) {
         const message = error.response?.data?.message;
         setUsersError(
           Array.isArray(message) ? message.join('. ') : (message ?? 'No se pudo cargar la lista de usuarios.'),

@@ -250,8 +250,9 @@ export function computeOperatorFilterCounts(
   requests: readonly ItseRequest[],
   todayIso: string = limaTodayIso(),
 ): OperatorFilterCounts {
+  const list = Array.isArray(requests) ? requests : [];
   const counts: OperatorFilterCounts = {
-    ALL: requests.length,
+    ALL: list.length,
     POR_CLASIFICAR: 0,
     POR_ASIGNAR: 0,
     DOC_REVIEW: 0,
@@ -260,7 +261,7 @@ export function computeOperatorFilterCounts(
     VENCIDOS: 0,
   };
 
-  for (const request of requests) {
+  for (const request of list) {
     if (request.status === RequestStatus.POR_CLASIFICAR) counts.POR_CLASIFICAR += 1;
     if (request.status === RequestStatus.PENDIENTE) counts.POR_ASIGNAR += 1;
     if (
@@ -350,7 +351,8 @@ export function filterOperatorRequests(
   query: string,
   todayIso: string = limaTodayIso(),
 ): ItseRequest[] {
-  return requests
+  const list = Array.isArray(requests) ? requests : [];
+  return list
     .filter(
       (request) =>
         matchesOperatorFilter(request, filter, todayIso) &&
@@ -461,14 +463,15 @@ function matchesInspectorFilter(
 export function computeInspectorFilterCounts(
   requests: readonly ItseRequest[],
 ): InspectorFilterCounts {
+  const list = Array.isArray(requests) ? requests : [];
   const counts: InspectorFilterCounts = {
-    ALL: requests.length,
+    ALL: list.length,
     POR_INSPECCIONAR: 0,
     INFORME_PENDIENTE: 0,
     CON_INFORME: 0,
   };
 
-  for (const request of requests) {
+  for (const request of list) {
     const { stage } = getInspectorStage(request);
     if (stage === 'POR_INSPECCIONAR') counts.POR_INSPECCIONAR += 1;
     if (stage === 'INFORME_PENDIENTE') counts.INFORME_PENDIENTE += 1;
@@ -493,7 +496,8 @@ export function filterAndSortInspectorRequests(
   query: string,
   todayIso: string = limaTodayIso(),
 ): ItseRequest[] {
-  return requests
+  const list = Array.isArray(requests) ? requests : [];
+  return list
     .filter(
       (request) =>
         matchesInspectorFilter(request, filter) &&
