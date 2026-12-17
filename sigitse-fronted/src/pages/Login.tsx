@@ -9,10 +9,10 @@ import {
 import { useAuth } from '../context/auth-context';
 import { ACADEMIC_PRIVACY_NOTICE, ACADEMIC_WATERMARK } from '../academic-notice';
 import api from '../api/axios';
-import { AlertCircleIcon, ShieldIcon } from '../components/ui/Icons';
+import { AlertCircleIcon, ChevronLeftIcon, ShieldIcon } from '../components/ui/Icons';
 import type { AuthResponse } from '../types';
 
-type AuthMode = 'login' | 'register';
+type AuthMode = 'home' | 'login' | 'register';
 
 const regionNames = new Intl.DisplayNames(['es'], { type: 'region' });
 const phoneCountries = getCountries()
@@ -22,23 +22,23 @@ const phoneCountries = getCountries()
 const PROCESS_STAGES = [
   {
     code: '01',
-    title: 'Registro y Declaración Anexo 2',
+    title: 'Registro y Anexo 2',
     description: 'Completa los datos del solicitante, establecimiento y funciones económicas.',
   },
   {
     code: '02',
-    title: 'Clasificación de riesgo (Anexo 3)',
-    description: 'La municipalidad evalúa los criterios declarados y determina la tasa correspondiente.',
+    title: 'Clasificación de riesgo',
+    description: 'La municipalidad evalúa el Anexo 3 y determina la tasa aplicable.',
   },
   {
     code: '03',
-    title: 'Pago de tasa y Anexo 4',
-    description: 'Para riesgo Bajo o Medio, adjunta el Anexo 4 y registra el pago de la tasa municipal.',
+    title: 'Pago y Anexo 4',
+    description: 'Para riesgo Bajo o Medio, adjunta el Anexo 4 y registra el pago.',
   },
   {
     code: '04',
-    title: 'Inspección técnica y dictamen',
-    description: 'Un inspector verifica las condiciones de seguridad y el funcionario emite la resolución.',
+    title: 'Inspección y dictamen',
+    description: 'Un inspector verifica seguridad y el funcionario emite la resolución.',
   },
 ] as const;
 
@@ -53,7 +53,7 @@ const getErrorMessage = (error: unknown) => {
 };
 
 export const Login: React.FC = () => {
-  const [mode, setMode] = useState<AuthMode>('login');
+  const [mode, setMode] = useState<AuthMode>('home');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -133,8 +133,8 @@ export const Login: React.FC = () => {
             <button
               className="ds-shell-brand"
               type="button"
-              onClick={() => changeMode('login')}
-              aria-label="SIGITSE - Inicio"
+              onClick={() => changeMode('home')}
+              aria-label="SIGITSE - Ir al inicio"
             >
               <ShieldIcon size={18} className="ds-shell-brand-icon" />
               <span>SIGITSE</span>
@@ -142,293 +142,347 @@ export const Login: React.FC = () => {
             <span className="ds-shell-divider" aria-hidden="true" />
             <span className="ds-shell-context">Municipalidad Distrital de San Miguel</span>
           </div>
+
           <div className="ds-shell-meta">
-            <span className="ds-shell-tag">Entorno académico</span>
+            {mode === 'home' ? (
+              <div className="ds-shell-actions">
+                <button
+                  id="header-login-btn"
+                  type="button"
+                  className="ds-shell-btn"
+                  onClick={() => changeMode('login')}
+                >
+                  Iniciar sesión
+                </button>
+                <button
+                  id="header-register-btn"
+                  type="button"
+                  className="ds-shell-btn-primary ds-shell-btn-secondary-hide"
+                  onClick={() => changeMode('register')}
+                >
+                  Crear cuenta
+                </button>
+              </div>
+            ) : (
+              <span className="ds-shell-tag">Entorno académico</span>
+            )}
           </div>
         </div>
       </header>
 
-      <main className="ds-portal-main">
-        <div className="ds-portal-grid">
-          <section aria-labelledby="portal-heading">
-            <h1 id="portal-heading" className="ds-portal-heading">
-              Inspección Técnica de Seguridad en Edificaciones (ITSE)
-            </h1>
-            <p className="ds-portal-lead">
-              Plataforma municipal en línea para gestionar solicitudes ITSE de establecimientos ubicados en el
-              distrito de San Miguel, conforme al D.S. N.° 002-2018-PCM y al Manual R.J. N.° 016-2018-CENEPRED/J.
-            </p>
+      <main className="ds-portal-body">
+        {mode === 'home' ? (
+          <>
+            <section className="ds-landing-hero" aria-labelledby="portal-heading">
+              <div className="ds-landing-hero-inner">
+                <h1 id="portal-heading" className="ds-portal-heading">
+                  Inspección Técnica de Seguridad en Edificaciones (ITSE)
+                </h1>
+                <p className="ds-portal-lead">
+                  Plataforma municipal en línea para registrar y hacer seguimiento a solicitudes ITSE en el distrito de
+                  San Miguel, conforme al D.S. N.° 002-2018-PCM y al Manual R.J. N.° 016-2018-CENEPRED/J.
+                </p>
+                <div className="ds-landing-actions">
+                  <button
+                    id="hero-login-btn"
+                    type="button"
+                    className="ds-btn ds-btn-lg ds-btn-primary"
+                    onClick={() => changeMode('login')}
+                  >
+                    Iniciar sesión
+                  </button>
+                  <button
+                    id="hero-register-btn"
+                    type="button"
+                    className="ds-btn ds-btn-lg ds-btn-secondary"
+                    onClick={() => changeMode('register')}
+                  >
+                    Crear cuenta
+                  </button>
+                </div>
+              </div>
+            </section>
 
-            <h2 className="ds-portal-section-title">Etapas del trámite</h2>
-            <ol className="ds-structured-list">
-              {PROCESS_STAGES.map((stage) => (
-                <li key={stage.code} className="ds-structured-row">
-                  <span className="ds-structured-num">{stage.code}</span>
-                  <div>
+            <section className="ds-landing-content" aria-labelledby="stages-heading">
+              <h2 id="stages-heading" className="ds-portal-section-title">
+                Etapas del trámite
+              </h2>
+              <ol className="ds-steps-band">
+                {PROCESS_STAGES.map((stage) => (
+                  <li key={stage.code} className="ds-steps-band-item">
+                    <span className="ds-structured-num">{stage.code}</span>
                     <span className="ds-structured-title">{stage.title}</span>
                     <p className="ds-structured-desc">{stage.description}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+                  </li>
+                ))}
+              </ol>
 
-            <dl className="ds-meta-list" aria-label="Referencia del procedimiento">
-              <div className="ds-meta-item">
-                <dt>Jurisdicción</dt>
-                <dd>Distrito de San Miguel, Lima</dd>
-              </div>
-              <div className="ds-meta-item">
-                <dt>Base legal</dt>
-                <dd>D.S. N.° 002-2018-PCM · R.J. N.° 016-2018-CENEPRED/J</dd>
-              </div>
-              <div className="ds-meta-item">
-                <dt>Requisitos para iniciar</dt>
-                <dd>DNI o Carné de Extranjería vigente y datos del establecimiento</dd>
-              </div>
-            </dl>
-          </section>
-
-          <section className="ds-panel" aria-labelledby="auth-panel-title">
-            <div className="ds-tabs" role="tablist" aria-label="Acceso a la plataforma">
-              <button
-                id="tab-login"
-                type="button"
-                role="tab"
-                className="ds-tab"
-                aria-selected={!isRegister}
-                aria-controls="auth-panel-body"
-                onClick={() => changeMode('login')}
-              >
-                Iniciar sesión
-              </button>
-              <button
-                id="tab-register"
-                type="button"
-                role="tab"
-                className="ds-tab"
-                aria-selected={isRegister}
-                aria-controls="auth-panel-body"
-                onClick={() => changeMode('register')}
-              >
-                Crear cuenta
-              </button>
-            </div>
-
-            <div className="ds-panel-header">
-              <h2 id="auth-panel-title" className="ds-panel-title">
-                {isRegister ? 'Registro de administrado' : 'Ingreso al sistema'}
-              </h2>
-              <p className="ds-panel-subtitle">
-                {isRegister
-                  ? 'Completa tus datos de identificación para iniciar trámites ITSE.'
-                  : 'Accede con tu correo electrónico y contraseña institucional o ciudadana.'}
-              </p>
-            </div>
-
-            <div id="auth-panel-body" role="tabpanel" className="ds-panel-body">
-              {error && (
-                <div className="ds-banner ds-banner-danger" role="alert">
-                  <AlertCircleIcon size={16} className="ds-banner-icon" />
-                  <span>{error}</span>
+              <dl className="ds-meta-list" aria-label="Referencia del procedimiento">
+                <div className="ds-meta-item">
+                  <dt>Jurisdicción</dt>
+                  <dd>Distrito de San Miguel, Lima</dd>
                 </div>
-              )}
+                <div className="ds-meta-item">
+                  <dt>Base legal</dt>
+                  <dd>D.S. N.° 002-2018-PCM · R.J. N.° 016-2018-CENEPRED/J</dd>
+                </div>
+                <div className="ds-meta-item">
+                  <dt>Requisitos para iniciar</dt>
+                  <dd>DNI o Carné de Extranjería vigente y datos del establecimiento</dd>
+                </div>
+              </dl>
+            </section>
+          </>
+        ) : (
+          <div className={`ds-auth-stage ${isRegister ? 'ds-auth-stage-wide' : ''}`}>
+            <button
+              id="auth-back-home"
+              type="button"
+              className="ds-back-btn"
+              onClick={() => changeMode('home')}
+            >
+              <ChevronLeftIcon size={15} />
+              <span>Volver al inicio</span>
+            </button>
 
-              <form onSubmit={handleSubmit}>
-                {isRegister && (
-                  <>
-                    <div className="ds-field">
-                      <label htmlFor="register-name" className="ds-label">
-                        Nombre completo <span className="ds-required" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="register-name"
-                        className="ds-input"
-                        type="text"
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        autoComplete="name"
-                        required
-                        placeholder="Nombres y apellidos"
-                      />
-                    </div>
+            <section className="ds-panel" aria-labelledby="auth-panel-title">
+              <div className="ds-panel-header">
+                <h1 id="auth-panel-title" className="ds-panel-title">
+                  {isRegister ? 'Crear cuenta de administrado' : 'Iniciar sesión'}
+                </h1>
+                <p className="ds-panel-subtitle">
+                  {isRegister
+                    ? 'Completa tus datos de identificación para iniciar solicitudes ITSE.'
+                    : 'Ingresa con tu correo electrónico y contraseña institucional o ciudadana.'}
+                </p>
+              </div>
 
-                    <div className="ds-field-grid">
-                      <div className="ds-field">
-                        <label htmlFor="register-document-type" className="ds-label">
-                          Tipo de documento <span className="ds-required" aria-hidden="true">*</span>
-                        </label>
-                        <select
-                          id="register-document-type"
-                          className="ds-select"
-                          value={documentType}
-                          onChange={(event) => setDocumentType(event.target.value as 'DNI' | 'CE')}
-                        >
-                          <option value="DNI">DNI</option>
-                          <option value="CE">Carné de extranjería</option>
-                        </select>
-                      </div>
-
-                      <div className="ds-field">
-                        <label htmlFor="register-document-number" className="ds-label">
-                          N.° de documento <span className="ds-required" aria-hidden="true">*</span>
-                        </label>
-                        <input
-                          id="register-document-number"
-                          className="ds-input"
-                          value={documentNumber}
-                          onChange={(event) => setDocumentNumber(event.target.value)}
-                          required
-                          placeholder={documentType === 'DNI' ? '8 dígitos' : 'Número de CE'}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="ds-field">
-                      <label htmlFor="register-address" className="ds-label">
-                        Domicilio <span className="ds-required" aria-hidden="true">*</span>
-                      </label>
-                      <input
-                        id="register-address"
-                        className="ds-input"
-                        value={address}
-                        onChange={(event) => setAddress(event.target.value)}
-                        required
-                        placeholder="Av. / Jr. / Calle y número"
-                      />
-                    </div>
-
-                    <div className="ds-field-grid">
-                      <div className="ds-field">
-                        <label htmlFor="register-phone-country" className="ds-label">
-                          País del teléfono <span className="ds-required" aria-hidden="true">*</span>
-                        </label>
-                        <select
-                          id="register-phone-country"
-                          className="ds-select"
-                          value={phoneCountry}
-                          onChange={(event) => {
-                            setPhoneCountry(event.target.value);
-                            setPhoneInvalid(false);
-                          }}
-                        >
-                          {phoneCountries.map((country) => (
-                            <option key={country.code} value={country.code}>
-                              {country.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="ds-field">
-                        <label htmlFor="register-phone" className="ds-label">
-                          Teléfono <span className="ds-required" aria-hidden="true">*</span>
-                        </label>
-                        <input
-                          id="register-phone"
-                          className="ds-input"
-                          type="tel"
-                          value={phone}
-                          onChange={(event) => {
-                            setPhone(event.target.value);
-                            setPhoneInvalid(false);
-                          }}
-                          aria-invalid={phoneInvalid}
-                          required
-                          placeholder="Número sin código de país"
-                        />
-                      </div>
-                    </div>
-                  </>
+              <div className="ds-panel-body">
+                {error && (
+                  <div className="ds-banner ds-banner-danger" role="alert">
+                    <AlertCircleIcon size={16} className="ds-banner-icon" />
+                    <span>{error}</span>
+                  </div>
                 )}
 
-                <div className="ds-field">
-                  <label htmlFor="auth-email" className="ds-label">
-                    Correo electrónico <span className="ds-required" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id="auth-email"
-                    className="ds-input"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    autoComplete="email"
-                    required
-                    placeholder="usuario@correo.com"
-                  />
-                </div>
+                <form onSubmit={handleSubmit}>
+                  {isRegister && (
+                    <>
+                      <div className="ds-field">
+                        <label htmlFor="register-name" className="ds-label">
+                          Nombre completo <span className="ds-required" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="register-name"
+                          className="ds-input"
+                          type="text"
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          autoComplete="name"
+                          required
+                          placeholder="Nombres y apellidos"
+                        />
+                      </div>
 
-                <div className="ds-field">
-                  <label htmlFor="auth-password" className="ds-label">
-                    Contraseña <span className="ds-required" aria-hidden="true">*</span>
-                  </label>
-                  <input
-                    id="auth-password"
-                    className="ds-input"
-                    type="password"
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value);
-                      setPasswordMismatch(false);
-                    }}
-                    autoComplete={isRegister ? 'new-password' : 'current-password'}
-                    minLength={isRegister ? 6 : undefined}
-                    required
-                    placeholder={isRegister ? 'Mínimo 6 caracteres' : 'Ingresa tu contraseña'}
-                  />
-                </div>
+                      <div className="ds-field-grid">
+                        <div className="ds-field">
+                          <label htmlFor="register-document-type" className="ds-label">
+                            Tipo de documento <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <select
+                            id="register-document-type"
+                            className="ds-select"
+                            value={documentType}
+                            onChange={(event) => setDocumentType(event.target.value as 'DNI' | 'CE')}
+                          >
+                            <option value="DNI">DNI</option>
+                            <option value="CE">Carné de extranjería</option>
+                          </select>
+                        </div>
 
-                {isRegister && (
-                  <>
+                        <div className="ds-field">
+                          <label htmlFor="register-document-number" className="ds-label">
+                            N.° de documento <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="register-document-number"
+                            className="ds-input"
+                            value={documentNumber}
+                            onChange={(event) => setDocumentNumber(event.target.value)}
+                            required
+                            placeholder={documentType === 'DNI' ? '8 dígitos' : 'Número de CE'}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="ds-field">
+                        <label htmlFor="register-address" className="ds-label">
+                          Domicilio <span className="ds-required" aria-hidden="true">*</span>
+                        </label>
+                        <input
+                          id="register-address"
+                          className="ds-input"
+                          value={address}
+                          onChange={(event) => setAddress(event.target.value)}
+                          required
+                          placeholder="Av. / Jr. / Calle y número"
+                        />
+                      </div>
+
+                      <div className="ds-field-grid">
+                        <div className="ds-field">
+                          <label htmlFor="register-phone-country" className="ds-label">
+                            País del teléfono <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <select
+                            id="register-phone-country"
+                            className="ds-select"
+                            value={phoneCountry}
+                            onChange={(event) => {
+                              setPhoneCountry(event.target.value);
+                              setPhoneInvalid(false);
+                            }}
+                          >
+                            {phoneCountries.map((country) => (
+                              <option key={country.code} value={country.code}>
+                                {country.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="ds-field">
+                          <label htmlFor="register-phone" className="ds-label">
+                            Teléfono <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="register-phone"
+                            className="ds-input"
+                            type="tel"
+                            value={phone}
+                            onChange={(event) => {
+                              setPhone(event.target.value);
+                              setPhoneInvalid(false);
+                            }}
+                            aria-invalid={phoneInvalid}
+                            required
+                            placeholder="Número sin código de país"
+                          />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="ds-field">
+                    <label htmlFor="auth-email" className="ds-label">
+                      Correo electrónico <span className="ds-required" aria-hidden="true">*</span>
+                    </label>
+                    <input
+                      id="auth-email"
+                      className="ds-input"
+                      type="email"
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                      autoComplete="email"
+                      required
+                      placeholder="usuario@correo.com"
+                    />
+                  </div>
+
+                  {isRegister ? (
+                    <>
+                      <div className="ds-field-grid">
+                        <div className="ds-field">
+                          <label htmlFor="auth-password" className="ds-label">
+                            Contraseña <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="auth-password"
+                            className="ds-input"
+                            type="password"
+                            value={password}
+                            onChange={(event) => {
+                              setPassword(event.target.value);
+                              setPasswordMismatch(false);
+                            }}
+                            autoComplete="new-password"
+                            minLength={6}
+                            required
+                            placeholder="Mínimo 6 caracteres"
+                          />
+                        </div>
+
+                        <div className="ds-field">
+                          <label htmlFor="confirm-password" className="ds-label">
+                            Confirmar contraseña <span className="ds-required" aria-hidden="true">*</span>
+                          </label>
+                          <input
+                            id="confirm-password"
+                            className="ds-input"
+                            type="password"
+                            value={confirmPassword}
+                            onChange={(event) => {
+                              setConfirmPassword(event.target.value);
+                              setPasswordMismatch(false);
+                            }}
+                            autoComplete="new-password"
+                            minLength={6}
+                            aria-invalid={passwordMismatch}
+                            required
+                            placeholder="Repite tu contraseña"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="ds-banner ds-banner-info">
+                        <span>{ACADEMIC_PRIVACY_NOTICE}</span>
+                      </div>
+                    </>
+                  ) : (
                     <div className="ds-field">
-                      <label htmlFor="confirm-password" className="ds-label">
-                        Confirmar contraseña <span className="ds-required" aria-hidden="true">*</span>
+                      <label htmlFor="auth-password" className="ds-label">
+                        Contraseña <span className="ds-required" aria-hidden="true">*</span>
                       </label>
                       <input
-                        id="confirm-password"
+                        id="auth-password"
                         className="ds-input"
                         type="password"
-                        value={confirmPassword}
+                        value={password}
                         onChange={(event) => {
-                          setConfirmPassword(event.target.value);
+                          setPassword(event.target.value);
                           setPasswordMismatch(false);
                         }}
-                        autoComplete="new-password"
-                        minLength={6}
-                        aria-invalid={passwordMismatch}
+                        autoComplete="current-password"
                         required
-                        placeholder="Repite tu contraseña"
+                        placeholder="Ingresa tu contraseña"
                       />
                     </div>
+                  )}
 
-                    <div className="ds-banner ds-banner-info">
-                      <span>{ACADEMIC_PRIVACY_NOTICE}</span>
-                    </div>
-                  </>
-                )}
+                  <button
+                    className="ds-btn ds-btn-md ds-btn-primary ds-btn-block"
+                    type="submit"
+                    disabled={loading}
+                    aria-busy={loading}
+                  >
+                    {loading ? 'Procesando...' : isRegister ? 'Crear cuenta' : 'Iniciar sesión'}
+                  </button>
+                </form>
+              </div>
 
+              <div className="ds-panel-footer">
+                {isRegister ? '¿Ya tienes una cuenta registrada? ' : '¿Primera vez realizando un trámite? '}
                 <button
-                  className="ds-btn ds-btn-md ds-btn-primary ds-btn-block"
-                  type="submit"
-                  disabled={loading}
-                  aria-busy={loading}
+                  type="button"
+                  className="ds-btn-link"
+                  onClick={() => changeMode(isRegister ? 'login' : 'register')}
                 >
-                  {loading ? 'Procesando...' : isRegister ? 'Crear cuenta' : 'Iniciar sesión'}
+                  {isRegister ? 'Iniciar sesión' : 'Crear una cuenta'}
                 </button>
-              </form>
-            </div>
-
-            <div className="ds-panel-footer">
-              {isRegister ? '¿Ya tienes una cuenta registrada? ' : '¿Primera vez realizando un trámite? '}
-              <button
-                type="button"
-                className="ds-btn-link"
-                onClick={() => changeMode(isRegister ? 'login' : 'register')}
-              >
-                {isRegister ? 'Iniciar sesión' : 'Crear una cuenta'}
-              </button>
-            </div>
-          </section>
-        </div>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
 
       <footer className="ds-portal-footer">
