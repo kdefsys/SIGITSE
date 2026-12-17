@@ -4,76 +4,58 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   DocumentType,
-  ItseProcedureCode,
   PaymentStatus,
-  Prisma,
   RequestStatus,
-  RiskLevel,
   Role,
 } from '@prisma/client';
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
-import { ReviewAction, ReviewItseDto } from './dto/review-itse.dto';
-import { CreatePaymentDto } from './dto/create-payment.dto';
-import { AnnulPaymentDto } from './dto/annul-payment.dto';
-import { ClassifyRiskDto } from './dto/classify-risk.dto';
-import { AssignInspectorDto } from './dto/assign-inspector.dto';
-import {
-  RecordInspectionResultDto,
-  InspectionResult,
-} from './dto/record-inspection-result.dto';
-import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
-import {
-  normalizeRequestFields,
-  validateRequestFields,
-} from './request-fields';
 import { calculateDueDate, dateOnlyUtc, limaDate } from './business-calendar';
+import { AnnulPaymentDto } from './dto/annul-payment.dto';
+import { AssignInspectorDto } from './dto/assign-inspector.dto';
+import { ClassifyRiskDto } from './dto/classify-risk.dto';
+import { CreatePaymentDto } from './dto/create-payment.dto';
 import {
   itseRequestResponseInclude,
   toItseRequestResponseDto,
 } from './dto/itse-request-response.dto';
-import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
-import {
-  listReferenceFormats,
-  resolveReferenceFormat,
-} from './academic-notice';
-import { removeUploadedFile, validatePdfFile } from './pdf-validation';
-import { getProcedureFee } from './payment-catalog';
+import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
+import { ReviewItseDto } from './dto/review-itse.dto';
+import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import {
-  formatInspectionChecklistSummary,
-  getInspectionCategoryLabel,
-  validateInspectionChecklist,
-  validateReviewCategories,
-} from './inspection-checklist';
-
-const HISTORY_ACTION = {
-  CLASSIFICATION_REQUESTED: 'CLASIFICACION_SOLICITADA',
-  RISK_CLASSIFIED: 'RIESGO_CLASIFICADO',
-  DOCUMENT_UPLOADED: 'DOCUMENTO_ADJUNTADO',
-  SWORN_DECLARATION_UPLOADED: 'DECLARACION_JURADA_ADJUNTADA',
-  PAYMENT_REGISTERED: 'PAGO_REGISTRADO',
-  PAYMENT_ANNULLED: 'PAGO_ANULADO',
-  INSPECTOR_ASSIGNED: 'INSPECTOR_ASIGNADO',
-  INSPECTION_RECORDED: 'RESULTADO_INSPECCION_REGISTRADO',
-  SUBSANATION_SUBMITTED: 'SUBSANACION_ENVIADA',
-  STATUS_CHANGED: 'ESTADO_ACTUALIZADO',
-} as const;
+  asJsonField,
+  canAccessItseRequest,
+  findItseRequestDetail,
+} from './itse-access.helper';
+import { ItseDocumentsService } from './itse-documents.service';
+import { ItsePaymentsService } from './itse-payments.service';
+import { assertStatusTransition } from './itse-state-machine';
+import { ItseWorkflowService } from './itse-workflow.service';
+import { HISTORY_ACTION } from './observers/itse-request-status.observer';
+import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
+import {
+  normalizeRequestFields,
+  validateRequestFields,
+} from './request-fields';
 
 @Injectable()
 export class ItseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    private readonly documentsService: ItseDocumentsService,
+    private readonly paymentsService: ItsePaymentsService,
+    private readonly workflowService: ItseWorkflowService,
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
-    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
+    dto = normalizeRequestFields({
+      ...dto,
+      ...(await this.getApplicantProfile(userId)),
+    });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const request = await transaction.itseRequest.create({
@@ -101,21 +83,22 @@ export class ItseService {
           establishmentArea: dto.establishmentArea,
           establishmentFloorCount: dto.establishmentFloorCount,
           establishmentOperatingFloors: dto.establishmentOperatingFloors,
-          establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration),
+          establishmentRiskDeclaration: asJsonField(
+            dto.establishmentRiskDeclaration,
+          ),
           userId,
           status: RequestStatus.BORRADOR,
           startedAt: null,
           dueAt: null,
         },
       });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: request.id,
-          actorId: userId,
-          action: 'BORRADOR_GUARDADO',
-          description: 'Se guardó el expediente como borrador.',
-          toStatus: RequestStatus.BORRADOR,
-        },
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: request.id,
+        actorId: userId,
+        action: HISTORY_ACTION.DRAFT_SAVED,
+        description: 'Se guardó el expediente como borrador.',
+        toStatus: RequestStatus.BORRADOR,
       });
       return request;
     });
@@ -131,7 +114,10 @@ export class ItseService {
   }
 
   async updateDraft(id: number, userId: number, dto: SaveItseDraftDto) {
-    dto = normalizeRequestFields({ ...dto, ...(await this.getApplicantProfile(userId)) });
+    dto = normalizeRequestFields({
+      ...dto,
+      ...(await this.getApplicantProfile(userId)),
+    });
     validateRequestFields(dto, false);
     return this.prisma.$transaction(async (transaction) => {
       const result = await transaction.itseRequest.updateMany({
@@ -202,10 +188,16 @@ export class ItseService {
             ? { establishmentFloorCount: dto.establishmentFloorCount }
             : {}),
           ...(dto.establishmentOperatingFloors !== undefined
-            ? { establishmentOperatingFloors: dto.establishmentOperatingFloors }
+            ? {
+                establishmentOperatingFloors: dto.establishmentOperatingFloors,
+              }
             : {}),
           ...(dto.establishmentRiskDeclaration !== undefined
-            ? { establishmentRiskDeclaration: asJsonField(dto.establishmentRiskDeclaration) }
+            ? {
+                establishmentRiskDeclaration: asJsonField(
+                  dto.establishmentRiskDeclaration,
+                ),
+              }
             : {}),
         },
       });
@@ -213,14 +205,13 @@ export class ItseService {
         throw new NotFoundException('Borrador no encontrado.');
       }
 
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: id,
-          actorId: userId,
-          action: 'BORRADOR_ACTUALIZADO',
-          description: 'Se actualizaron los datos del borrador.',
-          toStatus: RequestStatus.BORRADOR,
-        },
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: id,
+        actorId: userId,
+        action: HISTORY_ACTION.DRAFT_UPDATED,
+        description: 'Se actualizaron los datos del borrador.',
+        toStatus: RequestStatus.BORRADOR,
       });
       return { id };
     });
@@ -230,6 +221,7 @@ export class ItseService {
     const draft = await this.prisma.itseRequest.findFirst({
       where: { id, userId, status: RequestStatus.BORRADOR },
       select: {
+        status: true,
         applicationCase: true,
         establishmentFunctions: true,
         title: true,
@@ -259,8 +251,12 @@ export class ItseService {
     if (!draft) {
       throw new NotFoundException('Borrador no encontrado.');
     }
+    const { status: currentStatus = RequestStatus.BORRADOR, ...draftFields } =
+      draft;
+    assertStatusTransition(currentStatus, RequestStatus.POR_CLASIFICAR);
+
     const fields = normalizeRequestFields({
-      ...draft,
+      ...draftFields,
       ...(await this.getApplicantProfile(userId)),
     });
     validateRequestFields(fields, true);
@@ -296,75 +292,8 @@ export class ItseService {
     return this.findOne(id, userId, Role.ADMINISTRADO);
   }
 
-  async classifyRisk(
-    id: number,
-    dto: ClassifyRiskDto,
-    userId: number,
-    role: Role,
-  ) {
-    if (role !== Role.FUNCIONARIO) {
-      throw new ForbiddenException(
-        'Solo el funcionario puede clasificar el nivel de riesgo.',
-      );
-    }
-    const currentRequest = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(id, userId, role),
-      select: { id: true, status: true },
-    });
-    if (!currentRequest) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (currentRequest.status !== RequestStatus.POR_CLASIFICAR) {
-      throw new ConflictException(
-        'La solicitud no está pendiente de clasificación de riesgo.',
-      );
-    }
-
-    const criterion = dto.criterion.trim();
-    if (!criterion) {
-      throw new BadRequestException(
-        'Indica el criterio o sustento de la clasificación según la Matriz de Riesgos.',
-      );
-    }
-
-    const procedureCode =
-      dto.riskLevel === RiskLevel.BAJO
-        ? ItseProcedureCode.SIG_ITSE_B
-        : dto.riskLevel === RiskLevel.MEDIO
-          ? ItseProcedureCode.SIG_ITSE_M
-          : null;
-    const nextStatus = procedureCode
-      ? RequestStatus.PENDIENTE_PAGO
-      : RequestStatus.RECHAZADO;
-    const fee = procedureCode ? getProcedureFee(procedureCode) : null;
-    const summary = fee
-      ? `Nivel de riesgo clasificado como ${dto.riskLevel} (${fee.displayCode}, tasa S/ ${fee.amount.toFixed(2)}). Sustento (Anexo 3): ${criterion}`
-      : `Nivel de riesgo clasificado como ${dto.riskLevel}. Cierre motivado: corresponde trámite de ITSE previa al inicio de actividades. Sustento (Anexo 3): ${criterion}`;
-
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.itseRequest.update({
-        where: { id },
-        data: {
-          riskLevel: dto.riskLevel,
-          riskCriterion: criterion,
-          riskClassifiedAt: new Date(),
-          riskClassifiedById: userId,
-          procedureCode,
-          status: nextStatus,
-        },
-      });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: id,
-        actorId: userId,
-        action: HISTORY_ACTION.RISK_CLASSIFIED,
-        description: summary,
-        fromStatus: RequestStatus.POR_CLASIFICAR,
-        toStatus: nextStatus,
-      });
-    });
-
-    return this.findOne(id, userId, role);
+  classifyRisk(id: number, dto: ClassifyRiskDto, userId: number, role: Role) {
+    return this.workflowService.classifyRisk(id, dto, userId, role);
   }
 
   async submitDraft(id: number, userId: number) {
@@ -419,11 +348,12 @@ export class ItseService {
       procedureCode: draftProcedureCode,
       ...draftFields
     } = draft;
-    if (currentStatus !== RequestStatus.PENDIENTE_PAGO) {
-      throw new ConflictException(
-        'La solicitud debe contar con clasificación de riesgo Bajo o Medio antes de presentarse formalmente.',
-      );
-    }
+    assertStatusTransition(
+      currentStatus,
+      RequestStatus.PENDIENTE,
+      'La solicitud debe contar con clasificación de riesgo Bajo o Medio antes de presentarse formalmente.',
+    );
+
     const fields = normalizeRequestFields({
       ...draftFields,
       ...(await this.getApplicantProfile(userId)),
@@ -431,7 +361,8 @@ export class ItseService {
     validateRequestFields(fields, true);
     if (!draftProcedureCode) {
       throw new BadRequestException({
-        message: 'La solicitud aún no tiene una tasa clasificada por el funcionario.',
+        message:
+          'La solicitud aún no tiene una tasa clasificada por el funcionario.',
         errors: {
           procedureCode: 'Falta la clasificación del procedimiento.',
         },
@@ -473,7 +404,9 @@ export class ItseService {
         where: { id, userId, status: RequestStatus.PENDIENTE_PAGO },
         data: {
           ...fields,
-          establishmentRiskDeclaration: asJsonField(fields.establishmentRiskDeclaration),
+          establishmentRiskDeclaration: asJsonField(
+            fields.establishmentRiskDeclaration,
+          ),
           status: RequestStatus.PENDIENTE,
           startedAt,
           dueAt,
@@ -482,16 +415,15 @@ export class ItseService {
       if (result.count === 0) {
         throw new NotFoundException('Solicitud no encontrada.');
       }
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: id,
-          actorId: userId,
-          action: 'SOLICITUD_PRESENTADA',
-          description:
-            'El administrado presentó formalmente la solicitud con pago simulado y Anexo 4.',
-          fromStatus: RequestStatus.PENDIENTE_PAGO,
-          toStatus: RequestStatus.PENDIENTE,
-        },
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId: id,
+        actorId: userId,
+        action: HISTORY_ACTION.REQUEST_SUBMITTED,
+        description:
+          'El administrado presentó formalmente la solicitud con pago simulado y Anexo 4.',
+        fromStatus: RequestStatus.PENDIENTE_PAGO,
+        toStatus: RequestStatus.PENDIENTE,
       });
     });
 
@@ -529,8 +461,9 @@ export class ItseService {
   }
 
   async findAll(userId: number, role: Role) {
-    if (role === Role.ADMIN)
+    if (role === Role.ADMIN) {
       throw new ForbiddenException('El administrador solo gestiona cuentas.');
+    }
     const where =
       role === Role.FUNCIONARIO
         ? { status: { not: RequestStatus.BORRADOR } }
@@ -546,402 +479,85 @@ export class ItseService {
     return requests.map(toItseRequestResponseDto);
   }
 
-  async findOne(id: number, userId: number, role: Role) {
-    const where = this.accessWhere(id, userId, role);
-    const request = await this.prisma.itseRequest.findFirst({
-      where,
-      include: itseRequestResponseInclude,
-    });
-
-    if (!request) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-
-    return toItseRequestResponseDto(request);
+  findOne(id: number, userId: number, role: Role) {
+    return findItseRequestDetail(this.prisma, id, userId, role);
   }
 
-  async canAccessRequest(
-    id: number,
-    userId: number,
-    role: Role,
-  ): Promise<boolean> {
-    const request = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(id, userId, role),
-      select: { id: true },
-    });
-
-    return request !== null;
+  canAccessRequest(id: number, userId: number, role: Role): Promise<boolean> {
+    return canAccessItseRequest(this.prisma, id, userId, role);
   }
 
   listFormats() {
-    return listReferenceFormats();
+    return this.documentsService.listFormats();
   }
 
   getFormatForDownload(code: string) {
-    const format = resolveReferenceFormat(code);
-    if (!format || !existsSync(format.filePath)) {
-      throw new NotFoundException('Formato no encontrado.');
-    }
-    return format;
+    return this.documentsService.getFormatForDownload(code);
   }
 
-  async attachSwornDeclaration(
+  attachSwornDeclaration(
     itseRequestId: number,
     file: Express.Multer.File,
     userId: number,
     role: Role,
   ) {
-    if (role !== Role.ADMINISTRADO) {
-      await removeUploadedFile(file?.path);
-      throw new ForbiddenException(
-        'Solo el propietario puede adjuntar la declaración jurada.',
-      );
-    }
-    const request = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(itseRequestId, userId, role),
-      select: { id: true, status: true },
-    });
-    if (!request) {
-      await removeUploadedFile(file?.path);
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
-      await removeUploadedFile(file?.path);
-      throw new BadRequestException(
-        'La Declaración Jurada (Anexo 4) solo puede adjuntarse cuando el riesgo fue clasificado como Bajo o Medio (Pendiente de pago).',
-      );
-    }
-    await validatePdfFile(file);
-
-    return this.prisma.$transaction(async (transaction) => {
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          documentType: DocumentType.DECLARACION_JURADA,
-          itseRequestId,
-        },
-        select: {
-          id: true,
-          documentType: true,
-          originalName: true,
-          mimeType: true,
-          size: true,
-          createdAt: true,
-        },
-      });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: itseRequestId,
-          actorId: userId,
-          action: HISTORY_ACTION.SWORN_DECLARATION_UPLOADED,
-          description: `Se adjuntó la Declaración Jurada (Anexo 4): ${file.originalname}.`,
-        },
-      });
-      return document;
-    });
+    return this.documentsService.attachSwornDeclaration(
+      itseRequestId,
+      file,
+      userId,
+      role,
+    );
   }
 
-  async attachDocument(
+  attachDocument(
     itseRequestId: number,
     file: Express.Multer.File,
     userId: number,
     role: Role,
   ) {
-    if (role !== Role.ADMINISTRADO)
-      throw new ForbiddenException(
-        'Solo el propietario puede adjuntar documentos.',
-      );
-    await this.ensureRequestAccess(itseRequestId, userId, role);
-
-    return this.prisma.$transaction(async (transaction) => {
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          itseRequestId,
-        },
-      });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: itseRequestId,
-          actorId: userId,
-          action: HISTORY_ACTION.DOCUMENT_UPLOADED,
-          description: `Se adjuntó el documento ${file.originalname}.`,
-        },
-      });
-      return document;
-    });
+    return this.documentsService.attachDocument(
+      itseRequestId,
+      file,
+      userId,
+      role,
+    );
   }
 
-  async reviewRequest(
+  reviewRequest(
     id: number,
     reviewDto: ReviewItseDto,
     userId: number,
     role: Role,
   ) {
-    if (role !== Role.FUNCIONARIO) {
-      throw new ForbiddenException(
-        'No tienes permiso para revisar solicitudes.',
-      );
-    }
-    const currentRequest = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(id, userId, role),
-      select: { status: true, inspectorId: true, inspectionRespondedAt: true },
-    });
-    if (!currentRequest) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (
-      currentRequest.status === RequestStatus.BORRADOR ||
-      currentRequest.status === RequestStatus.POR_CLASIFICAR ||
-      currentRequest.status === RequestStatus.PENDIENTE_PAGO
-    ) {
-      throw new BadRequestException(
-        'La solicitud aún no ha sido presentada formalmente para dictamen.',
-      );
-    }
-    if (
-      currentRequest.status === RequestStatus.APROBADO ||
-      currentRequest.status === RequestStatus.RECHAZADO
-    ) {
-      throw new BadRequestException('La solicitud ya tiene un dictamen final.');
-    }
-    if (
-      reviewDto.action === ReviewAction.APROBAR &&
-      (!currentRequest.inspectorId || !currentRequest.inspectionRespondedAt)
-    ) {
-      throw new BadRequestException(
-        'Asigna un inspector y espera su resultado antes de aprobar la solicitud.',
-      );
-    }
-
-    const observation = reviewDto.observation?.trim();
-    if (reviewDto.action !== ReviewAction.APROBAR && !observation) {
-      throw new BadRequestException(
-        'Debes indicar el motivo de la observación o rechazo.',
-      );
-    }
-    const normalizedCategories =
-      reviewDto.action !== ReviewAction.APROBAR &&
-      reviewDto.observationCategories?.length
-        ? validateReviewCategories(reviewDto.observationCategories)
-        : [];
-    const categoryText =
-      normalizedCategories.length > 0
-        ? `Categorías: ${normalizedCategories.map(getInspectionCategoryLabel).join(', ')}.`
-        : null;
-
-    return this.prisma.$transaction(async (transaction) => {
-      const request = await transaction.itseRequest.update({
-        where: this.accessWhere(id, userId, role),
-        data: {
-          status: reviewDto.action,
-          reviewObservation:
-            reviewDto.action === ReviewAction.APROBAR
-              ? null
-              : (observation ?? null),
-          reviewCategories:
-            reviewDto.action === ReviewAction.APROBAR
-              ? []
-              : normalizedCategories,
-        },
-      });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: id,
-        actorId: userId,
-        action: HISTORY_ACTION.STATUS_CHANGED,
-        description: [
-          `Estado actualizado de ${currentRequest.status} a ${request.status}.`,
-          categoryText,
-          observation ? `Observación: ${observation}` : null,
-        ]
-          .filter(Boolean)
-          .join(' '),
-        fromStatus: currentRequest.status,
-        toStatus: request.status,
-      });
-      return request;
-    });
+    return this.workflowService.reviewRequest(id, reviewDto, userId, role);
   }
 
-  async submitSubsanation(
+  submitSubsanation(
     id: number,
     dto: SubsanateRequestDto,
     userId: number,
     role: Role,
   ) {
-    if (role !== Role.ADMINISTRADO) {
-      throw new ForbiddenException(
-        'Solo el propietario puede enviar la subsanación de observaciones.',
-      );
-    }
-    const currentRequest = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(id, userId, role),
-      select: { id: true, status: true },
-    });
-    if (!currentRequest) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (currentRequest.status !== RequestStatus.OBSERVADO) {
-      throw new ConflictException(
-        'Solo puedes subsanar solicitudes que se encuentren en estado Observado.',
-      );
-    }
-
-    const note = dto.note.trim();
-    if (!note) {
-      throw new BadRequestException(
-        'Describe las acciones realizadas para subsanar las observaciones.',
-      );
-    }
-
-    await this.prisma.$transaction(async (transaction) => {
-      await transaction.itseRequest.update({
-        where: { id },
-        data: {
-          status: RequestStatus.PENDIENTE,
-          subsanationNote: note,
-          subsanationSubmittedAt: new Date(),
-          inspectionResult: null,
-          inspectionObservation: null,
-          inspectionRespondedAt: null,
-          inspectionChecklist: Prisma.DbNull,
-        },
-      });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: id,
-        actorId: userId,
-        action: HISTORY_ACTION.SUBSANATION_SUBMITTED,
-        description: `El administrado envió subsanación de observaciones: ${note}`,
-        fromStatus: RequestStatus.OBSERVADO,
-        toStatus: RequestStatus.PENDIENTE,
-      });
-    });
-
-    return this.findOne(id, userId, role);
+    return this.workflowService.submitSubsanation(id, dto, userId, role);
   }
 
-  async registerPayment(
+  registerPayment(
     itseRequestId: number,
     dto: CreatePaymentDto,
     userId: number,
     role: Role,
     idempotencyKey?: string,
   ) {
-    if (role !== Role.ADMINISTRADO) {
-      throw new ForbiddenException('No tienes permiso para registrar pagos.');
-    }
-    const request = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(itseRequestId, userId, role),
-      select: { id: true, status: true, procedureCode: true },
-    });
-    if (!request) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-
-    const explicitReceipt = dto.receiptNumber?.trim() || null;
-
-    const paymentDate = dto.paymentDate
-      ? new Date(dto.paymentDate)
-      : new Date();
-    if (Number.isNaN(paymentDate.getTime())) {
-      throw new BadRequestException('Ingresa una fecha de pago válida.');
-    }
-
-    const normalizedKey = idempotencyKey?.trim() || null;
-    if (normalizedKey) {
-      const existingByKey = await this.prisma.payment.findFirst({
-        where: { itseRequestId, idempotencyKey: normalizedKey },
-      });
-      if (existingByKey) {
-        const sameReceipt =
-          !explicitReceipt || existingByKey.receiptNumber === explicitReceipt;
-        const sameDate =
-          !dto.paymentDate ||
-          existingByKey.paymentDate.toISOString().slice(0, 10) ===
-            paymentDate.toISOString().slice(0, 10);
-        if (sameReceipt && sameDate) {
-          return existingByKey;
-        }
-        throw new UnprocessableEntityException(
-          'La clave de idempotencia ya fue usada con datos distintos.',
-        );
-      }
-    }
-
-    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
-      throw new ConflictException(
-        'El pago solo se registra después de que el funcionario clasifique el riesgo como Bajo o Medio y antes de presentar la solicitud.',
-      );
-    }
-
-    const procedureCode = request.procedureCode;
-    if (!procedureCode) {
-      throw new ConflictException(
-        'La solicitud aún no tiene una clasificación de riesgo vigente.',
-      );
-    }
-
-    const activePayment = await this.prisma.payment.findFirst({
-      where: { itseRequestId, status: PaymentStatus.REGISTRADO },
-      select: { id: true },
-    });
-    if (activePayment) {
-      throw new ConflictException(
-        'La solicitud ya tiene un pago registrado vigente. Anúlalo antes de registrar otro.',
-      );
-    }
-
-    const receiptNumber =
-      explicitReceipt ??
-      `SIM-${limaDate(paymentDate).replaceAll('-', '')}-${randomUUID().slice(0, 8).toUpperCase()}`;
-    const fee = getProcedureFee(procedureCode);
-    try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const payment = await transaction.payment.create({
-          data: {
-            receiptNumber,
-            amount: fee.amount,
-            procedureCode,
-            status: PaymentStatus.REGISTRADO,
-            paymentDate,
-            idempotencyKey: normalizedKey,
-            itseRequestId,
-          },
-        });
-        await transaction.itseRequestHistory.create({
-          data: {
-            requestId: itseRequestId,
-            actorId: userId,
-            action: HISTORY_ACTION.PAYMENT_REGISTERED,
-            description: `Pago simulado registrado (${fee.displayCode}, S/ ${fee.amount.toFixed(2)}, comprobante ${receiptNumber}).`,
-          },
-        });
-        return payment;
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new ConflictException(
-          'El número de comprobante ya está registrado o la solicitud ya tiene un pago vigente.',
-        );
-      }
-      throw error;
-    }
+    return this.paymentsService.registerPayment(
+      itseRequestId,
+      dto,
+      userId,
+      role,
+      idempotencyKey,
+    );
   }
 
-  async annulPayment(
+  annulPayment(
     itseRequestId: number,
     paymentId: number,
     dto: AnnulPaymentDto,
@@ -949,249 +565,51 @@ export class ItseService {
     role: Role,
     idempotencyKey?: string,
   ) {
-    if (role !== Role.ADMINISTRADO) {
-      throw new ForbiddenException(
-        'Solo el administrado propietario puede anular el pago.',
-      );
-    }
-    const normalizedKey = idempotencyKey?.trim();
-    if (!normalizedKey) {
-      throw new BadRequestException(
-        'Debes enviar el encabezado Idempotency-Key para anular el pago.',
-      );
-    }
-    const reason = dto.reason.trim();
-    if (!reason) {
-      throw new BadRequestException(
-        'Debes indicar el motivo de la anulación.',
-      );
-    }
-
-    const request = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(itseRequestId, userId, role),
-      select: { id: true, status: true },
-    });
-    if (!request) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-
-    const payment = await this.prisma.payment.findFirst({
-      where: { id: paymentId, itseRequestId },
-    });
-    if (!payment) {
-      throw new NotFoundException('Pago no encontrado.');
-    }
-
-    if (payment.annulmentIdempotencyKey === normalizedKey) {
-      if (payment.annulmentReason === reason) {
-        return payment;
-      }
-      throw new UnprocessableEntityException(
-        'La clave de idempotencia ya fue usada con otro motivo de anulación.',
-      );
-    }
-
-    if (request.status !== RequestStatus.PENDIENTE_PAGO) {
-      throw new ConflictException(
-        'No se puede anular el pago fuera del estado pendiente de pago.',
-      );
-    }
-    if (payment.status === PaymentStatus.ANULADO) {
-      throw new ConflictException('El pago ya fue anulado.');
-    }
-
-    try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const updated = await transaction.payment.update({
-          where: { id: paymentId },
-          data: {
-            status: PaymentStatus.ANULADO,
-            annulledAt: new Date(),
-            annulmentReason: reason,
-            annulmentIdempotencyKey: normalizedKey,
-          },
-        });
-        await transaction.itseRequestHistory.create({
-          data: {
-            requestId: itseRequestId,
-            actorId: userId,
-            action: HISTORY_ACTION.PAYMENT_ANNULLED,
-            description: `Pago simulado anulado (comprobante ${payment.receiptNumber}). Motivo: ${reason}`,
-          },
-        });
-        return updated;
-      });
-    } catch (error) {
-      if (
-        error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === 'P2002'
-      ) {
-        throw new ConflictException(
-          'La anulación ya fue registrada con esa clave.',
-        );
-      }
-      throw error;
-    }
+    return this.paymentsService.annulPayment(
+      itseRequestId,
+      paymentId,
+      dto,
+      userId,
+      role,
+      idempotencyKey,
+    );
   }
 
-  async recordInspectionResult(
+  recordInspectionResult(
     id: number,
     dto: RecordInspectionResultDto,
     userId: number,
     role: Role,
   ) {
-    if (role !== Role.INSPECTOR) {
-      throw new ForbiddenException('Solo el inspector asignado puede registrar el resultado.');
-    }
-    const request = await this.prisma.itseRequest.findFirst({
-      where: this.accessWhere(id, userId, role),
-      select: { id: true, status: true },
-    });
-    if (!request) throw new NotFoundException('Solicitud no encontrada.');
-    if (request.status !== RequestStatus.EN_REVISION) {
-      throw new BadRequestException('La solicitud no está pendiente de resultado de inspección.');
-    }
-
-    const observation = dto.observation.trim();
-    const validatedChecklist =
-      dto.checklist !== undefined
-        ? validateInspectionChecklist(dto.checklist, dto.result)
-        : undefined;
-    const checklistSummary = validatedChecklist
-      ? formatInspectionChecklistSummary(validatedChecklist)
-      : null;
-
-    return this.prisma.$transaction(async (transaction) => {
-      const updated = await transaction.itseRequest.update({
-        where: { id },
-        data: {
-          inspectionResult: dto.result,
-          inspectionObservation: observation,
-          inspectionRespondedAt: new Date(),
-          ...(validatedChecklist !== undefined
-            ? { inspectionChecklist: asJsonField(validatedChecklist) }
-            : {}),
-        },
-      });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: id,
-          actorId: userId,
-          action: HISTORY_ACTION.INSPECTION_RECORDED,
-          description: [
-            `Resultado del inspector: ${dto.result === InspectionResult.CONFORME ? 'conforme' : 'con observaciones'}.`,
-            checklistSummary,
-            observation,
-          ]
-            .filter(Boolean)
-            .join(' '),
-        },
-      });
-      return updated;
-    });
+    return this.workflowService.recordInspectionResult(id, dto, userId, role);
   }
 
-  async assignInspector(
+  assignInspector(
     itseRequestId: number,
     dto: AssignInspectorDto,
     role: Role,
     userId: number,
   ) {
-    if (role !== Role.FUNCIONARIO) {
-      throw new ForbiddenException(
-        'Solo un funcionario puede asignar inspectores.',
-      );
-    }
-
-    // Validar que el usuario exista y sea INSPECTOR
-    const inspector = await this.prisma.user.findUnique({
-      where: { id: dto.inspectorId },
-    });
-
-    if (!inspector || inspector.role !== 'INSPECTOR') {
-      throw new BadRequestException(
-        'El usuario seleccionado no tiene el rol de INSPECTOR.',
-      );
-    }
-
-    const currentRequest = await this.prisma.itseRequest.findUnique({
-      where: { id: itseRequestId },
-      select: { status: true },
-    });
-    if (!currentRequest) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
-    if (
-      currentRequest.status !== RequestStatus.PENDIENTE &&
-      currentRequest.status !== RequestStatus.OBSERVADO
-    ) {
-      throw new ConflictException(
-        'Solo se puede asignar inspector a una solicitud presentada.',
-      );
-    }
-
-    return this.prisma.$transaction(async (transaction) => {
-      const request = await transaction.itseRequest.update({
-        where: { id: itseRequestId },
-        data: {
-          inspectorId: dto.inspectorId,
-          status: RequestStatus.EN_REVISION,
-          inspectionResult: null,
-          inspectionObservation: null,
-          inspectionRespondedAt: null,
-          inspectionChecklist: Prisma.DbNull,
-        },
-      });
-      await transaction.itseRequestHistory.create({
-        data: {
-          requestId: itseRequestId,
-          actorId: userId,
-          action: HISTORY_ACTION.INSPECTOR_ASSIGNED,
-          description: `Inspector ${inspector.name} asignado a la solicitud.`,
-          fromStatus: currentRequest.status,
-          toStatus: request.status,
-        },
-      });
-      return request;
-    });
+    return this.workflowService.assignInspector(
+      itseRequestId,
+      dto,
+      role,
+      userId,
+    );
   }
 
-  async findDocumentForDownload(
+  findDocumentForDownload(
     requestId: number,
     documentId: number,
     userId: number,
     role: Role,
   ) {
-    await this.ensureRequestAccess(requestId, userId, role);
-    const document = await this.prisma.document.findFirst({
-      where: { id: documentId, itseRequestId: requestId },
-    });
-    if (!document) {
-      throw new NotFoundException('Documento no encontrado.');
-    }
-    return document;
-  }
-
-  private accessWhere(id: number, userId: number, role: Role) {
-    if (role === Role.ADMIN)
-      throw new ForbiddenException('El administrador solo gestiona cuentas.');
-    if (role === Role.FUNCIONARIO) {
-      return { id, status: { not: RequestStatus.BORRADOR } };
-    }
-    if (role === Role.INSPECTOR) {
-      return {
-        id,
-        inspectorId: userId,
-        status: { not: RequestStatus.BORRADOR },
-      };
-    }
-    return { id, userId };
-  }
-
-  private async ensureRequestAccess(id: number, userId: number, role: Role) {
-    if (!(await this.canAccessRequest(id, userId, role))) {
-      throw new NotFoundException('Solicitud no encontrada.');
-    }
+    return this.documentsService.findDocumentForDownload(
+      requestId,
+      documentId,
+      userId,
+      role,
+    );
   }
 
   private async getApplicantProfile(userId: number) {
@@ -1207,8 +625,17 @@ export class ItseService {
         phoneCountry: true,
       },
     });
-    if (!user || !user.documentType || !user.documentNumber || !user.address || !user.phone || !user.phoneCountry) {
-      throw new BadRequestException('Completa tu perfil antes de guardar la solicitud.');
+    if (
+      !user ||
+      !user.documentType ||
+      !user.documentNumber ||
+      !user.address ||
+      !user.phone ||
+      !user.phoneCountry
+    ) {
+      throw new BadRequestException(
+        'Completa tu perfil antes de guardar la solicitud.',
+      );
     }
     return {
       applicantName: user.name,
@@ -1237,12 +664,4 @@ export class ItseService {
       new Set(holidays.map(({ date }) => date.toISOString().slice(0, 10))),
     );
   }
-}
-
-function asJsonField(
-  value: unknown,
-): Prisma.InputJsonValue | typeof Prisma.DbNull | undefined {
-  if (value === undefined) return undefined;
-  if (value === null) return Prisma.DbNull;
-  return value as Prisma.InputJsonValue;
 }

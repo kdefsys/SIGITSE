@@ -1,6 +1,9 @@
 import { jest } from '@jest/globals';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ItseService } from './itse.service';
+import { ItseDocumentsService } from './itse-documents.service';
+import { ItsePaymentsService } from './itse-payments.service';
+import { ItseWorkflowService } from './itse-workflow.service';
 import { ReviewAction } from './dto/review-itse.dto';
 import { InspectionResult } from './dto/record-inspection-result.dto';
 import { PrismaService } from '../prisma/prisma.service';
@@ -96,6 +99,9 @@ describe('ItseService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ItseService,
+        ItseDocumentsService,
+        ItsePaymentsService,
+        ItseWorkflowService,
         {
           provide: PrismaService,
           useValue: prismaMock,
