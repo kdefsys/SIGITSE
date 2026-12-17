@@ -475,4 +475,25 @@ describe('Inspector inbox stage, filtering, and priority sorting', () => {
       ).map((r) => r.id),
     ).toEqual([4]);
   });
+
+  it('guards against non-array payloads such as cached HTML strings without throwing', () => {
+    const htmlPayload = '<!doctype html>' as unknown as ItseRequest[];
+    expect(computeOperatorFilterCounts(htmlPayload)).toEqual({
+      ALL: 0,
+      POR_CLASIFICAR: 0,
+      POR_ASIGNAR: 0,
+      DOC_REVIEW: 0,
+      LISTOS_DICTAMEN: 0,
+      OBSERVADOS: 0,
+      VENCIDOS: 0,
+    });
+    expect(filterOperatorRequests(htmlPayload, 'ALL', '')).toEqual([]);
+    expect(computeInspectorFilterCounts(htmlPayload)).toEqual({
+      ALL: 0,
+      POR_INSPECCIONAR: 0,
+      INFORME_PENDIENTE: 0,
+      CON_INFORME: 0,
+    });
+    expect(filterAndSortInspectorRequests(htmlPayload, 'ALL', '')).toEqual([]);
+  });
 });

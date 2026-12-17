@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtModuleOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
@@ -15,10 +15,23 @@ import { getJwtSecret } from './jwt-secret';
       global: true,
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: getJwtSecret(configService),
-        signOptions: { expiresIn: '1d' },
-      }),
+      useFactory: (configService: ConfigService) => {
+        const rawExpiresIn = (
+          configService.get<string>('JWT_EXPIRES_IN') ?? '8h'
+        ).trim();
+        if (!/^\d+(?:s|m|h|d)?$/.test(rawExpiresIn)) {
+          throw new Error(`Invalid JWT_EXPIRES_IN value: ${rawExpiresIn}`);
+        }
+        const expiresIn = (/^\d+$/.test(rawExpiresIn)
+          ? Number(rawExpiresIn)
+          : rawExpiresIn) as NonNullable<
+          JwtModuleOptions['signOptions']
+        >['expiresIn'];
+        return {
+          secret: getJwtSecret(configService),
+          signOptions: { expiresIn },
+        };
+      },
     }),
     PassportModule.register({}),
   ],

@@ -1,4 +1,5 @@
 import { NestFactory } from '@nestjs/core';
+import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module';
 import { ValidationPipe } from '@nestjs/common';
 
@@ -32,6 +33,11 @@ async function bootstrap() {
     origin: parsedFrontendOrigin.origin,
   });
 
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   // Validación global de DTOs con sanitización de campos extras
   app.useGlobalPipes(
     new ValidationPipe({
@@ -41,7 +47,13 @@ async function bootstrap() {
     }),
   );
 
-  await app.listen(3000);
+  const rawPort = process.env.PORT ?? '3000';
+  const port = Number(rawPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`Invalid PORT value: ${rawPort}`);
+  }
+
+  await app.listen(port);
 }
 void bootstrap().catch((error: unknown) => {
   console.error('No se pudo iniciar SIGITSE backend', error);
