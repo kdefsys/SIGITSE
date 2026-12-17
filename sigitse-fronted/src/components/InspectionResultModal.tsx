@@ -91,7 +91,7 @@ export const InspectionResultModal: React.FC<Props> = ({ requestId, isOpen, onCl
       size="lg"
       busy={loading}
       title={`Acta de verificación (Anexo 6a) · Expediente #${requestId}`}
-      subtitle="Evalúa cada condición de seguridad en edificación según el Manual ITSE. Si marcas «No cumple», describe el hallazgo específico."
+      subtitle="Evalúa cada condición de seguridad según el Manual ITSE. Si marcas «No cumple», detalla el hallazgo."
       footer={
         <>
           <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
@@ -117,74 +117,70 @@ export const InspectionResultModal: React.FC<Props> = ({ requestId, isOpen, onCl
       )}
 
       <form id="inspection-result-form" onSubmit={submit}>
-        <div style={{ display: 'grid', gap: 'var(--ds-space-100)', marginBottom: 'var(--ds-space-200)' }}>
-          {inspectionChecklistOptions.map((option) => {
-            const item = checklist.find((entry) => entry.code === option.code)!;
-            const statusId = `inspection-status-${option.code}`;
-            const detailId = `inspection-detail-${option.code}`;
-            return (
-              <div
-                key={option.code}
-                style={{
-                  padding: 'var(--ds-space-150)',
-                  border: '1px solid var(--ds-border)',
-                  borderRadius: 'var(--ds-radius-md)',
-                  background: 'var(--ds-surface-subtle)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'flex-start',
-                    gap: 'var(--ds-space-150)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ flex: '1 1 280px' }}>
-                    <label
-                      htmlFor={statusId}
-                      style={{ display: 'block', fontWeight: 600, fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)' }}
-                    >
-                      {option.label}{' '}
-                      <span style={{ color: 'var(--ds-text-subtlest)', fontWeight: 400 }}>({option.reference})</span>
-                    </label>
-                    <p style={{ color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-label)', marginTop: '2px' }}>
-                      {option.criteriaHint}
-                    </p>
-                  </div>
-                  <select
-                    id={statusId}
-                    className="ds-select"
-                    style={{ width: '156px', flex: '0 0 auto', height: '34px', fontSize: 'var(--ds-text-body-sm)' }}
-                    value={item.status}
-                    onChange={(event) => updateItemStatus(option.code, event.target.value as InspectionChecklistStatus)}
-                  >
-                    <option value="CUMPLE">Cumple</option>
-                    <option value="NO_CUMPLE">No cumple</option>
-                    <option value="NO_APLICA">No aplica</option>
-                  </select>
-                </div>
+        <div className="ds-table-container" style={{ marginBottom: 'var(--ds-space-200)' }}>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="ds-table">
+              <thead>
+                <tr>
+                  <th>Condición de seguridad</th>
+                  <th style={{ width: '170px' }}>Evaluación</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inspectionChecklistOptions.map((option) => {
+                  const item = checklist.find((entry) => entry.code === option.code)!;
+                  const statusId = `inspection-status-${option.code}`;
+                  const detailId = `inspection-detail-${option.code}`;
+                  return (
+                    <tr key={option.code}>
+                      <td>
+                        <label
+                          htmlFor={statusId}
+                          style={{ display: 'block', fontWeight: 600, fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)' }}
+                        >
+                          {option.label}{' '}
+                          <span style={{ color: 'var(--ds-text-subtlest)', fontWeight: 400 }}>({option.reference})</span>
+                        </label>
+                        <p style={{ color: 'var(--ds-text-subtle)', fontSize: 'var(--ds-text-label)', marginTop: '2px' }}>
+                          {option.criteriaHint}
+                        </p>
 
-                {item.status === 'NO_CUMPLE' && (
-                  <div className="ds-field" style={{ marginTop: 'var(--ds-space-150)', marginBottom: 0 }}>
-                    <label htmlFor={detailId} className="ds-label" style={{ color: 'var(--ds-text-danger)' }}>
-                      Detalle de incumplimiento <span className="ds-required" aria-hidden="true">*</span>
-                    </label>
-                    <input
-                      id={detailId}
-                      className="ds-input"
-                      aria-invalid={!item.detail?.trim()}
-                      required
-                      value={item.detail ?? ''}
-                      onChange={(event) => updateItemDetail(option.code, event.target.value)}
-                      placeholder="Describe el incumplimiento observado y su ubicación..."
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                        {item.status === 'NO_CUMPLE' && (
+                          <div className="ds-field" style={{ marginTop: 'var(--ds-space-100)', marginBottom: 0 }}>
+                            <label htmlFor={detailId} className="ds-label" style={{ color: 'var(--ds-text-danger)' }}>
+                              Detalle de incumplimiento <span className="ds-required" aria-hidden="true">*</span>
+                            </label>
+                            <input
+                              id={detailId}
+                              className="ds-input"
+                              aria-invalid={!item.detail?.trim()}
+                              required
+                              value={item.detail ?? ''}
+                              onChange={(event) => updateItemDetail(option.code, event.target.value)}
+                              placeholder="Describe el incumplimiento observado y su ubicación..."
+                            />
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <select
+                          id={statusId}
+                          className="ds-select"
+                          style={{ height: '34px', fontSize: 'var(--ds-text-body-sm)' }}
+                          value={item.status}
+                          onChange={(event) => updateItemStatus(option.code, event.target.value as InspectionChecklistStatus)}
+                        >
+                          <option value="CUMPLE">Cumple</option>
+                          <option value="NO_CUMPLE">No cumple</option>
+                          <option value="NO_APLICA">No aplica</option>
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <div className="ds-field">

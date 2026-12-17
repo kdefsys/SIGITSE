@@ -319,105 +319,6 @@ textarea:focus-visible {
   color: var(--ds-text-success);
 }
 
-/* Secciones del detalle del expediente */
-.request-detail-section {
-  padding: var(--ds-space-250) 0;
-  border-bottom: 1px solid var(--ds-border-subtle);
-}
-
-.request-detail-section:last-child {
-  border-bottom: 0;
-}
-
-.request-detail-section h3 {
-  margin-bottom: var(--ds-space-150);
-  color: var(--ds-text);
-  font-size: var(--ds-text-heading-sm);
-  font-weight: 600;
-}
-
-.request-detail-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--ds-space-200);
-}
-
-.request-detail-grid dt {
-  margin-bottom: 2px;
-  color: var(--ds-text-subtlest);
-  font-size: var(--ds-text-label);
-  font-weight: 600;
-}
-
-.request-detail-grid dd {
-  color: var(--ds-text);
-  font-size: var(--ds-text-body);
-  font-weight: 500;
-  overflow-wrap: anywhere;
-}
-
-.request-detail-description {
-  grid-column: 1 / -1;
-}
-
-.request-detail-message {
-  color: var(--ds-text-subtle);
-  font-size: var(--ds-text-body);
-}
-
-.request-document-list,
-.request-history-list {
-  list-style: none;
-}
-
-.request-document-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ds-space-200);
-  padding: var(--ds-space-150) 0;
-  border-top: 1px solid var(--ds-border-subtle);
-}
-
-.request-document-list li div,
-.request-history-list li div {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.request-document-list li strong {
-  overflow-wrap: anywhere;
-  font-size: var(--ds-text-body-sm);
-}
-
-.request-document-list li span,
-.request-history-list li span {
-  color: var(--ds-text-subtlest);
-  font-size: var(--ds-text-label);
-}
-
-.request-history-list li {
-  position: relative;
-  display: flex;
-  gap: var(--ds-space-150);
-  padding: 4px 0 var(--ds-space-200);
-}
-
-.request-history-dot {
-  flex: 0 0 8px;
-  width: 8px;
-  height: 8px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--ds-bg-brand);
-}
-
-.request-history-list li p {
-  color: var(--ds-text-subtle);
-  font-size: var(--ds-text-body-sm);
-}
-
 @media (max-width: 768px) {
   .field-row {
     flex-direction: column;
@@ -425,10 +326,6 @@ textarea:focus-visible {
   }
 
   .wizard-steps {
-    grid-template-columns: 1fr;
-  }
-
-  .request-detail-grid {
     grid-template-columns: 1fr;
   }
 }

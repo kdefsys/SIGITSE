@@ -14,7 +14,7 @@ import { ReviewModal } from '../components/ReviewModal';
 import { SubsanationModal } from '../components/SubsanationModal';
 import { InspectionResultModal } from '../components/InspectionResultModal';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
-import { RequestDetailModal } from '../components/RequestDetailModal';
+import { RequestDetailView } from '../components/RequestDetailView';
 import { MyProfile } from '../components/MyProfile';
 import { CitizenRequestsView } from '../components/CitizenRequestsView';
 import { FuncionarioInboxView } from '../components/FuncionarioInboxView';
@@ -196,6 +196,7 @@ export const Dashboard: React.FC = () => {
 
   const switchView = (view: 'requests' | 'drafts' | 'users' | 'profile') => {
     setActiveView(view);
+    setSelectedDetailId(null);
     setMobileMenuOpen(false);
     if (view === 'users') void fetchUsers();
     if (view === 'profile') void fetchProfile();
@@ -386,35 +387,43 @@ export const Dashboard: React.FC = () => {
         </aside>
 
         <main className="ds-workspace-main">
-          <header className="ds-page-header">
-            <div>
-              <h1 className="ds-page-title">{pageTitle}</h1>
-              <p className="ds-page-subtitle">{pageSubtitle}</p>
-            </div>
-            {user?.role === Role.ADMINISTRADO && (activeView === 'requests' || activeView === 'drafts') && (
-              <button type="button" className="ds-btn ds-btn-md ds-btn-primary" onClick={openNewDraft}>
-                <PlusIcon size={15} /> Nuevo borrador
-              </button>
-            )}
-          </header>
+          {selectedDetailId !== null ? (
+            <RequestDetailView
+              key={selectedDetailId}
+              requestId={selectedDetailId}
+              onBack={() => setSelectedDetailId(null)}
+            />
+          ) : (
+            <>
+              <header className="ds-page-header">
+                <div>
+                  <h1 className="ds-page-title">{pageTitle}</h1>
+                  <p className="ds-page-subtitle">{pageSubtitle}</p>
+                </div>
+                {user?.role === Role.ADMINISTRADO && (activeView === 'requests' || activeView === 'drafts') && (
+                  <button type="button" className="ds-btn ds-btn-md ds-btn-primary" onClick={openNewDraft}>
+                    <PlusIcon size={15} /> Nuevo borrador
+                  </button>
+                )}
+              </header>
 
-          {actionNotice && (
-            <div
-              className="ds-banner ds-banner-success"
-              role="status"
-              style={{ justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ds-space-100)' }}>
-                <CheckIcon size={16} className="ds-banner-icon" />
-                <span>{actionNotice}</span>
-              </div>
-              <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" onClick={() => setActionNotice('')}>
-                Ocultar
-              </button>
-            </div>
-          )}
+              {actionNotice && (
+                <div
+                  className="ds-banner ds-banner-success"
+                  role="status"
+                  style={{ justifyContent: 'space-between', alignItems: 'center' }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--ds-space-100)' }}>
+                    <CheckIcon size={16} className="ds-banner-icon" />
+                    <span>{actionNotice}</span>
+                  </div>
+                  <button type="button" className="ds-btn ds-btn-subtle ds-btn-sm" onClick={() => setActionNotice('')}>
+                    Ocultar
+                  </button>
+                </div>
+              )}
 
-          {activeView === 'profile' ? (
+              {activeView === 'profile' ? (
             <>
               {profileError && (
                 <div className="ds-banner ds-banner-danger" role="alert">
@@ -860,6 +869,8 @@ export const Dashboard: React.FC = () => {
               )}
             </div>
           )}
+            </>
+          )}
         </main>
       </div>
 
@@ -917,11 +928,6 @@ export const Dashboard: React.FC = () => {
         isOpen={!!selectedAssignId}
         onClose={() => setSelectedAssignId(null)}
         onSuccess={fetchRequests}
-      />
-      <RequestDetailModal
-        key={selectedDetailId ?? 'closed'}
-        requestId={selectedDetailId}
-        onClose={() => setSelectedDetailId(null)}
       />
     </div>
   );

@@ -93,7 +93,7 @@ export const ClassifyRiskModal: React.FC<Props> = ({ request, isOpen, onClose, o
       size="md"
       busy={loading}
       title={`Clasificar nivel de riesgo (Anexo 3) · #${request.id}`}
-      subtitle={`${request.title} · Revisa lo declarado en el Anexo 2 y confirma o ajusta el resultado según la Matriz de Riesgos.`}
+      subtitle={`${request.title} · Revisa lo declarado en el Anexo 2 y confirma el resultado de la Matriz de Riesgos.`}
       footer={
         <>
           <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={loading}>
@@ -120,34 +120,40 @@ export const ClassifyRiskModal: React.FC<Props> = ({ request, isOpen, onClose, o
           background: 'var(--ds-surface-subtle)',
         }}
       >
-        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '6px', color: 'var(--ds-text)' }}>
+        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '10px', color: 'var(--ds-text)' }}>
           Resumen declarado en el Anexo 2
         </h4>
-        <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginBottom: '6px' }}>
-          <strong style={{ color: 'var(--ds-text)' }}>Funciones:</strong>{' '}
-          {selectedFunctionLabels.length > 0 ? selectedFunctionLabels.join(', ') : 'Sin registrar'}
-        </p>
-        {appliedCriteria.length > 0 ? (
-          <div style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)', marginBottom: '6px' }}>
-            <strong style={{ color: 'var(--ds-text)' }}>Características que aplican:</strong>
-            <ul style={{ margin: '4px 0 0', paddingLeft: '1.15rem' }}>
-              {appliedCriteria.map((item) => (
-                <li key={item.code} style={{ marginBottom: '2px' }}>
-                  <strong className="mono">{item.code}</strong> {item.label}
-                </li>
-              ))}
-            </ul>
+        <dl className="ds-kv-grid" style={{ gap: 'var(--ds-space-150)' }}>
+          <div>
+            <dt>Funciones económicas</dt>
+            <dd>{selectedFunctionLabels.length > 0 ? selectedFunctionLabels.join(', ') : 'Sin registrar'}</dd>
           </div>
-        ) : (
-          <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)', marginBottom: '6px' }}>
-            <strong style={{ color: 'var(--ds-text)' }}>Características que aplican:</strong> Ninguna marcada como «Aplica».
-          </p>
-        )}
-        <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtle)' }}>
-          <strong style={{ color: 'var(--ds-text)' }}>Factores adicionales:</strong> Tanque de GLP/combustible:{' '}
-          <strong style={{ color: 'var(--ds-text)' }}>{formatBooleanFactor(declaration?.additionalFactors.glpOrFuel)}</strong> · Caldero:{' '}
-          <strong style={{ color: 'var(--ds-text)' }}>{formatBooleanFactor(declaration?.additionalFactors.boiler)}</strong>
-        </p>
+          <div>
+            <dt>Factores adicionales</dt>
+            <dd>
+              GLP/comb.: {formatBooleanFactor(declaration?.additionalFactors.glpOrFuel)} · Caldero:{' '}
+              {formatBooleanFactor(declaration?.additionalFactors.boiler)}
+            </dd>
+          </div>
+          <div className="ds-kv-full">
+            <dt>Características marcadas como «Aplica»</dt>
+            <dd>
+              {appliedCriteria.length > 0 ? (
+                <ul style={{ margin: '4px 0 0', paddingLeft: '1.15rem', fontWeight: 400, fontSize: 'var(--ds-text-body-sm)' }}>
+                  {appliedCriteria.map((item) => (
+                    <li key={item.code} style={{ marginBottom: '2px' }}>
+                      <strong className="mono">{item.code}</strong> · {item.label}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <span style={{ fontWeight: 400, color: 'var(--ds-text-subtlest)', fontSize: 'var(--ds-text-body-sm)' }}>
+                  Ninguna marcada como «Aplica».
+                </span>
+              )}
+            </dd>
+          </div>
+        </dl>
       </section>
 
       {assessment ? (
@@ -157,7 +163,7 @@ export const ClassifyRiskModal: React.FC<Props> = ({ request, isOpen, onClose, o
               Cálculo automático de Matriz de Riesgos (Anexo 3)
             </strong>
             <span>
-              Riesgo de Incendio: <strong>{riskLabel[assessment.fireRisk]}</strong> · Riesgo de Colapso:{' '}
+              Incendio: <strong>{riskLabel[assessment.fireRisk]}</strong> · Colapso:{' '}
               <strong>{riskLabel[assessment.collapseRisk]}</strong> · Nivel sugerido:{' '}
               <strong>{riskLabel[assessment.suggestedRiskLevel]}</strong>
             </span>

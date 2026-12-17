@@ -4,6 +4,7 @@ import { errorMessage } from '../api/error-message';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import { procedureCodeOptions, SIMULATED_PAYMENT_NOTICE } from '../itse-options';
 import type { ItseDocument, ItseRequest, Payment } from '../types';
+import { RISK_LABELS } from '../utils/request-workflow';
 import { AlertCircleIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
@@ -141,7 +142,7 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
       size="md"
       busy={isBusy}
       title={`Pagar tasa y presentar solicitud #${request.id}`}
-      subtitle={`Riesgo clasificado: ${request.riskLevel ?? 'No clasificado'}${fee ? ` · ${fee.displayCode} · Tasa oficial S/ ${fee.amount.toFixed(2)}` : ''}`}
+      subtitle={`${request.riskLevel ? RISK_LABELS[request.riskLevel] : 'Riesgo sin clasificar'}${fee ? ` · ${fee.displayCode} · Tasa oficial S/ ${fee.amount.toFixed(2)}` : ''}`}
       footer={
         <>
           <button type="button" className="ds-btn ds-btn-md ds-btn-secondary" onClick={onClose} disabled={isBusy}>
@@ -183,9 +184,14 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
           background: 'var(--ds-surface-subtle)',
         }}
       >
-        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '4px', color: 'var(--ds-text)' }}>
-          1. Pago simulado por derecho de trámite
-        </h4>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+          <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, color: 'var(--ds-text)' }}>
+            1. Pago simulado por derecho de trámite
+          </h4>
+          <span className={`ds-lozenge ${activePayment ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}>
+            {activePayment ? 'Completado' : 'Pendiente'}
+          </span>
+        </div>
         <p style={{ color: 'var(--ds-text-success)', fontSize: 'var(--ds-text-body-sm)', fontWeight: 600, marginBottom: '10px' }}>
           {SIMULATED_PAYMENT_NOTICE}
         </p>
@@ -281,9 +287,15 @@ export const CompleteSubmissionModal: React.FC<Props> = ({ request, isOpen, onCl
           background: 'var(--ds-surface-subtle)',
         }}
       >
-        <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, marginBottom: '8px', color: 'var(--ds-text)' }}>
-          2. Declaración Jurada (Anexo 4 · PDF)
-        </h4>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+          <h4 style={{ fontSize: 'var(--ds-text-heading-xs)', fontWeight: 600, color: 'var(--ds-text)' }}>
+            2. Declaración Jurada (Anexo 4 · PDF)
+          </h4>
+          <span className={`ds-lozenge ${hasSwornDeclaration ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}>
+            {hasSwornDeclaration ? 'Completado' : 'Pendiente'}
+          </span>
+        </div>
+
         <div style={{ marginBottom: '12px' }}>
           <button
             type="button"
