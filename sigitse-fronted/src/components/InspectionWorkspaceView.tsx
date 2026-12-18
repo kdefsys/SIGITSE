@@ -119,7 +119,9 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
   const { user } = useAuth();
   const formId = useId();
   const inlineFileRef = useRef<HTMLInputElement | null>(null);
+  const inlineCameraRef = useRef<HTMLInputElement | null>(null);
   const panelFileRef = useRef<HTMLInputElement | null>(null);
+  const panelCameraRef = useRef<HTMLInputElement | null>(null);
   const syncLockRef = useRef(false);
 
   const [isOnline, setIsOnline] = useState<boolean>(() =>
@@ -1547,15 +1549,48 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                                     <label className="ds-label" htmlFor={`${formId}-${def.code}-photo-file`}>
                                       Fotografía (JPEG o PNG, máx. 5 MB)
                                     </label>
-                                    <input
-                                      ref={inlineFileRef}
-                                      id={`${formId}-${def.code}-photo-file`}
-                                      type="file"
-                                      accept="image/jpeg,image/png"
-                                      className="ds-input"
-                                      disabled={busy}
-                                      onChange={(e) => setInlinePhotoFile(e.target.files?.[0] ?? null)}
-                                    />
+                                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                                      <input
+                                        ref={inlineFileRef}
+                                        id={`${formId}-${def.code}-photo-file`}
+                                        type="file"
+                                        accept="image/jpeg,image/png"
+                                        className="ds-input"
+                                        style={{ flex: '1 1 200px' }}
+                                        disabled={busy}
+                                        onChange={(e) => {
+                                          if (inlineCameraRef.current) inlineCameraRef.current.value = '';
+                                          setInlinePhotoFile(e.target.files?.[0] ?? null);
+                                        }}
+                                      />
+                                      <input
+                                        ref={inlineCameraRef}
+                                        id={`${formId}-${def.code}-camera-file`}
+                                        type="file"
+                                        accept="image/jpeg,image/png"
+                                        capture="environment"
+                                        style={{ display: 'none' }}
+                                        aria-label={`Tomar fotografía con cámara para ${def.code}`}
+                                        disabled={busy}
+                                        onChange={(e) => {
+                                          if (inlineFileRef.current) inlineFileRef.current.value = '';
+                                          setInlinePhotoFile(e.target.files?.[0] ?? null);
+                                        }}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="ds-btn ds-btn-sm ds-btn-secondary"
+                                        disabled={busy}
+                                        onClick={() => inlineCameraRef.current?.click()}
+                                      >
+                                        Usar cámara
+                                      </button>
+                                    </div>
+                                    {inlinePhotoFile && (
+                                      <span className="ds-help">
+                                        Archivo seleccionado: {inlinePhotoFile.name} ({formatBytes(inlinePhotoFile.size)})
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="ds-field" style={{ marginBottom: 0 }}>
                                     <label className="ds-label" htmlFor={`${formId}-${def.code}-photo-caption`}>
@@ -1586,11 +1621,16 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                                             setInlinePhotoCaption('');
                                             setInlinePhotoFile(null);
                                             if (inlineFileRef.current) inlineFileRef.current.value = '';
+                                            if (inlineCameraRef.current) inlineCameraRef.current.value = '';
                                           },
                                         )
                                       }
                                     >
-                                      {uploadingPhoto ? 'Subiendo foto...' : `Subir foto a ${def.code}`}
+                                      {uploadingPhoto
+                                        ? 'Guardando foto...'
+                                        : isOnline
+                                          ? `Subir foto a ${def.code}`
+                                          : `Guardar foto offline (${def.code})`}
                                     </button>
                                   </div>
                                 </div>
@@ -1694,15 +1734,48 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                         <label className="ds-label" htmlFor={`${formId}-panel-file`}>
                           Archivo de imagen (JPEG o PNG, máx. 5 MB)
                         </label>
-                        <input
-                          ref={panelFileRef}
-                          id={`${formId}-panel-file`}
-                          type="file"
-                          accept="image/jpeg,image/png"
-                          className="ds-input"
-                          disabled={busy}
-                          onChange={(e) => setPanelUploadFile(e.target.files?.[0] ?? null)}
-                        />
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                          <input
+                            ref={panelFileRef}
+                            id={`${formId}-panel-file`}
+                            type="file"
+                            accept="image/jpeg,image/png"
+                            className="ds-input"
+                            style={{ flex: '1 1 200px' }}
+                            disabled={busy}
+                            onChange={(e) => {
+                              if (panelCameraRef.current) panelCameraRef.current.value = '';
+                              setPanelUploadFile(e.target.files?.[0] ?? null);
+                            }}
+                          />
+                          <input
+                            ref={panelCameraRef}
+                            id={`${formId}-panel-camera-file`}
+                            type="file"
+                            accept="image/jpeg,image/png"
+                            capture="environment"
+                            style={{ display: 'none' }}
+                            aria-label="Tomar fotografía con cámara para el panel"
+                            disabled={busy}
+                            onChange={(e) => {
+                              if (panelFileRef.current) panelFileRef.current.value = '';
+                              setPanelUploadFile(e.target.files?.[0] ?? null);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="ds-btn ds-btn-sm ds-btn-secondary"
+                            disabled={busy}
+                            onClick={() => panelCameraRef.current?.click()}
+                          >
+                            Usar cámara
+                          </button>
+                        </div>
+                        {panelUploadFile && (
+                          <span className="ds-help">
+                            Archivo seleccionado: {panelUploadFile.name} ({formatBytes(panelUploadFile.size)})
+                          </span>
+                        )}
                       </div>
                     </div>
 
@@ -1738,6 +1811,7 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                               setPanelUploadCaption('');
                               setPanelUploadFile(null);
                               if (panelFileRef.current) panelFileRef.current.value = '';
+                              if (panelCameraRef.current) panelCameraRef.current.value = '';
                             },
                           )
                         }
