@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -37,6 +38,9 @@ describe('ItseClosingService (HU-027 / HU-028)', () => {
   const prismaMock = {
     itseRequest: { findFirst: jest.fn<() => Promise<unknown>>() },
     user: { findUnique: jest.fn<() => Promise<unknown>>() },
+    inspectionSyncOperation: {
+      count: jest.fn<() => Promise<number>>().mockResolvedValue(0),
+    },
     $transaction: jest.fn(async (cb: (tx: typeof transactionMock) => Promise<unknown>) =>
       cb(transactionMock),
     ),
@@ -281,5 +285,23 @@ describe('ItseClosingService (HU-027 / HU-028)', () => {
     await expect(
       service.downloadCertificatePdf(11, 5, Role.ADMINISTRADO),
     ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('rejects technical report generation with ConflictException when pending sync conflicts exist', async () => {
+    prismaMock.itseRequest.findFirst.mockResolvedValueOnce({
+      id: 10,
+      inspectionRespondedAt: new Date(),
+      inspectionResult: InspectionResult.CONFORME,
+      visits: [{ id: 1, status: VisitStatus.FINALIZADA }],
+      inspectionPhotos: [],
+      technicalReports: [],
+      user: { id: 5, name: 'Ana', email: 'a@e.com' },
+      inspector: { id: 3, name: 'Insp', email: 'i@e.com' },
+    });
+    prismaMock.inspectionSyncOperation.count.mockResolvedValueOnce(1);
+
+    await expect(
+      service.generateTechnicalReport(10, 3, Role.INSPECTOR),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });

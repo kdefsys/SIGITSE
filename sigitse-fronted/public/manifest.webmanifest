@@ -1,0 +1,16 @@
+{
+  "name": "SIGITSE · Inspección Técnica de Seguridad en Edificaciones",
+  "short_name": "SIGITSE",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#0052cc",
+  "lang": "es-PE",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

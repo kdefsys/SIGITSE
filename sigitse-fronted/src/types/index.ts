@@ -118,6 +118,25 @@ export interface InspectionPhoto {
   uploadedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
 }
 
+export type InspectionSyncOperationType = 'SAVE_DRAFT' | 'UPLOAD_PHOTO';
+export type InspectionSyncStatus = 'APLICADO' | 'CONFLICTO' | 'DESCARTADO';
+
+export interface InspectionSyncConflict {
+  id: number;
+  clientOperationId: string;
+  visitId: number | null;
+  operationType: InspectionSyncOperationType;
+  status: InspectionSyncStatus;
+  baseRevision: number | null;
+  clientRecordedAt: string;
+  receivedAt: string;
+  conflictReason: string | null;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  actor: Pick<User, 'id' | 'name' | 'email'>;
+  resolvedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+}
+
 export interface RiskMatrixMatchedCriterion {
   code: string;
   fire: RiskLevel;
@@ -393,6 +412,9 @@ export interface ItseRequest {
   inspectionRespondedAt?: string | null;
   inspectionChecklist?: InspectionChecklistItem[] | null;
   inspectionCatalog?: InspectionCatalogPayload | null;
+  inspectionRevision?: number;
+  pendingSyncConflictsCount?: number;
+  syncConflicts?: InspectionSyncConflict[];
   inspectionPhotos?: InspectionPhoto[];
   latestTechnicalReport?: TechnicalReportSummary | null;
   technicalReportsCount?: number;

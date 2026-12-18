@@ -44,6 +44,9 @@ import { ResolveObservationLiftingDto } from './dto/resolve-observation-lifting.
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
 import { RespondObservationLiftingDto } from './dto/respond-observation-lifting.dto';
 import { SuspendVisitDto } from './dto/suspend-visit.dto';
+import { SyncInspectionDraftDto } from './dto/sync-inspection-draft.dto';
+import { SyncInspectionPhotoDto } from './dto/sync-inspection-photo.dto';
+import { DismissSyncConflictDto } from './dto/dismiss-sync-conflict.dto';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
@@ -719,8 +722,8 @@ export class ItseController {
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
-  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
   @Get(':id/visits/:visitId/suspension-acta/download')
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
   async downloadSuspensionActa(
     @Param('id', ParseIntPipe) id: number,
     @Param('visitId', ParseIntPipe) visitId: number,
@@ -733,5 +736,74 @@ export class ItseController {
       req.user.role,
     );
     return this.pdfStream(acta.filename, acta.buffer);
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/inspection-sync/draft')
+  syncInspectionDraft(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SyncInspectionDraftDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.syncInspectionDraft(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/inspection-sync/photos')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (_req, file, callback) => {
+          const ext = extname(file.originalname).toLowerCase() || '.jpg';
+          callback(null, `sync-photo-${randomUUID()}${ext}`);
+        },
+      }),
+      limits: { fileSize: MAX_PHOTO_SIZE_BYTES },
+    }),
+  )
+  syncInspectionPhoto(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: SyncInspectionPhotoDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!file) {
+      throw new BadRequestException(
+        'Debes seleccionar una fotografía JPEG o PNG.',
+      );
+    }
+    return this.itseService.syncInspectionPhoto(
+      id,
+      file,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('FUNCIONARIO')
+  @Post(':id/sync-conflicts/:operationId/dismiss')
+  dismissSyncConflict(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('operationId', ParseIntPipe) operationId: number,
+    @Body() dto: DismissSyncConflictDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.dismissSyncConflict(
+      id,
+      operationId,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
   }
 }

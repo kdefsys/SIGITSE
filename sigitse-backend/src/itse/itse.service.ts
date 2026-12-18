@@ -34,6 +34,9 @@ import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import { SuspendVisitDto } from './dto/suspend-visit.dto';
+import { SyncInspectionDraftDto } from './dto/sync-inspection-draft.dto';
+import { SyncInspectionPhotoDto } from './dto/sync-inspection-photo.dto';
+import { DismissSyncConflictDto } from './dto/dismiss-sync-conflict.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import {
   asJsonField,
@@ -47,6 +50,7 @@ import { ItseInspectionService } from './itse-inspection.service';
 import { ItseLiftingService } from './itse-lifting.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { assertStatusTransition } from './itse-state-machine';
+import { ItseSyncService } from './itse-sync.service';
 import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
@@ -73,6 +77,7 @@ export class ItseService {
     private readonly workflowService: ItseWorkflowService,
     private readonly closingService: ItseClosingService,
     @Optional() private readonly liftingService?: ItseLiftingService,
+    @Optional() private readonly syncService?: ItseSyncService,
   ) {}
 
   async createDraft(dto: SaveItseDraftDto, userId: number) {
@@ -797,6 +802,56 @@ export class ItseService {
     return this.visitsService.getSuspensionActaForDownload(
       requestId,
       visitId,
+      userId,
+      role,
+    );
+  }
+
+  syncInspectionDraft(
+    requestId: number,
+    dto: SyncInspectionDraftDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.syncService) {
+      throw new ConflictException(
+        'El servicio de sincronización offline no está disponible.',
+      );
+    }
+    return this.syncService.syncDraft(requestId, dto, userId, role);
+  }
+
+  syncInspectionPhoto(
+    requestId: number,
+    file: Express.Multer.File,
+    dto: SyncInspectionPhotoDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.syncService) {
+      throw new ConflictException(
+        'El servicio de sincronización offline no está disponible.',
+      );
+    }
+    return this.syncService.syncPhoto(requestId, file, dto, userId, role);
+  }
+
+  dismissSyncConflict(
+    requestId: number,
+    operationId: number,
+    dto: DismissSyncConflictDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (!this.syncService) {
+      throw new ConflictException(
+        'El servicio de sincronización offline no está disponible.',
+      );
+    }
+    return this.syncService.dismissConflict(
+      requestId,
+      operationId,
+      dto,
       userId,
       role,
     );

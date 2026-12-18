@@ -6,6 +6,8 @@ import {
   DocumentType,
   EstablishmentFunction,
   InspectionResult,
+  InspectionSyncOperationType,
+  InspectionSyncStatus,
   ItseApplicationCase,
   ItseProcedureCode,
   LiftingItemOutcome,
@@ -182,6 +184,25 @@ export const itseRequestResponseInclude = {
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
+  syncOperations: {
+    where: { status: InspectionSyncStatus.CONFLICTO },
+    select: {
+      id: true,
+      clientOperationId: true,
+      visitId: true,
+      operationType: true,
+      status: true,
+      baseRevision: true,
+      clientRecordedAt: true,
+      receivedAt: true,
+      conflictReason: true,
+      resolvedAt: true,
+      resolutionNote: true,
+      actor: { select: { id: true, name: true, email: true } },
+      resolvedBy: { select: { id: true, name: true, email: true } },
+    },
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+  },
   technicalReports: {
     select: {
       id: true,
@@ -353,6 +374,22 @@ export interface InspectionPhotoDto {
   uploadedBy: ItseRequestPersonDto | null;
 }
 
+export interface InspectionSyncConflictDto {
+  id: number;
+  clientOperationId: string;
+  visitId: number | null;
+  operationType: InspectionSyncOperationType;
+  status: InspectionSyncStatus;
+  baseRevision: number | null;
+  clientRecordedAt: Date;
+  receivedAt: Date;
+  conflictReason: string | null;
+  resolvedAt: Date | null;
+  resolutionNote: string | null;
+  actor: ItseRequestPersonDto;
+  resolvedBy: ItseRequestPersonDto | null;
+}
+
 export interface TechnicalReportSummaryDto {
   id: number;
   version: number;
@@ -453,6 +490,9 @@ export interface ItseRequestResponseDto {
   inspectionRespondedAt: Date | null;
   inspectionChecklist: Prisma.JsonValue | null;
   inspectionCatalog: Prisma.JsonValue | null;
+  inspectionRevision: number;
+  pendingSyncConflictsCount: number;
+  syncConflicts: InspectionSyncConflictDto[];
   inspectionPhotos: InspectionPhotoDto[];
   latestTechnicalReport: TechnicalReportSummaryDto | null;
   technicalReportsCount: number;
@@ -534,6 +574,9 @@ export function toItseRequestResponseDto(
     inspectionRespondedAt: request.inspectionRespondedAt,
     inspectionChecklist: request.inspectionChecklist,
     inspectionCatalog: request.inspectionCatalogDraft ?? null,
+    inspectionRevision: request.inspectionRevision ?? 0,
+    pendingSyncConflictsCount: (request.syncOperations ?? []).length,
+    syncConflicts: request.syncOperations ?? [],
     inspectionPhotos: request.inspectionPhotos ?? [],
     latestTechnicalReport: request.technicalReports?.[0] ?? null,
     technicalReportsCount: request.technicalReports?.length ?? 0,

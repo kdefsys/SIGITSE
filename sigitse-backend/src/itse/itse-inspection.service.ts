@@ -71,7 +71,10 @@ export class ItseInspectionService {
     await this.prisma.$transaction(async (transaction) => {
       await transaction.itseRequest.update({
         where: { id: requestId },
-        data: { inspectionCatalogDraft: asJsonField(validatedDraft) },
+        data: {
+          inspectionCatalogDraft: asJsonField(validatedDraft),
+          inspectionRevision: { increment: 1 },
+        },
       });
 
       const started = await transaction.inspectionVisit.updateMany({

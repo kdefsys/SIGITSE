@@ -154,14 +154,15 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                     </span>
                   )}
                   {request.status === RequestStatus.APROBADO && request.certificate && (
-                    <span className="ds-lozenge ds-lozenge-success mono">
-                      Certificado {request.certificate.certificateNumber}
+                    <span className="ds-status-meta mono">
+                      <span className="ds-status-dot ds-status-dot-success" aria-hidden="true" />
+                      <span>Certificado {request.certificate.certificateNumber}</span>
                     </span>
                   )}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <div className="ds-card-badges">
                 {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
                 <StatusBadge status={request.status} />
               </div>

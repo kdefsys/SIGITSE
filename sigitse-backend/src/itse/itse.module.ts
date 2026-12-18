@@ -8,6 +8,7 @@ import { ItseInspectionService } from './itse-inspection.service';
 import { ItseLiftingService } from './itse-lifting.service';
 import { ItsePaymentsService } from './itse-payments.service';
 import { ItseService } from './itse.service';
+import { ItseSyncService } from './itse-sync.service';
 import { ItseVisitsService } from './itse-visits.service';
 import { ItseWorkflowService } from './itse-workflow.service';
 import { ItseRequestHistoryObserver } from './observers/itse-request-history.observer';
@@ -23,6 +24,7 @@ import { ItseRequestStatusSubject } from './observers/itse-request-status.subjec
     ItseInspectionService,
     ItseLiftingService,
     ItsePaymentsService,
+    ItseSyncService,
     ItseVisitsService,
     ItseWorkflowService,
     ItseRequestAccessGuard,

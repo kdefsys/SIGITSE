@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,6 +8,7 @@ import {
 import {
   ConclusionRoute,
   InspectionResult,
+  InspectionSyncStatus,
   Prisma,
   RequestStatus,
   Role,
@@ -108,6 +110,26 @@ export class ItseClosingService {
       throw new BadRequestException(
         'Finaliza todas las visitas programadas o iniciadas antes de generar el informe técnico.',
       );
+    }
+
+    const syncRepo = (
+      this.prisma as unknown as {
+        inspectionSyncOperation?: {
+          count?: (args: {
+            where: { itseRequestId: number; status: InspectionSyncStatus };
+          }) => Promise<number>;
+        };
+      }
+    ).inspectionSyncOperation;
+    if (syncRepo?.count) {
+      const pendingConflicts = await syncRepo.count({
+        where: { itseRequestId: id, status: InspectionSyncStatus.CONFLICTO },
+      });
+      if (pendingConflicts > 0) {
+        throw new ConflictException(
+          `Existen ${pendingConflicts} conflicto(s) de sincronización pendientes. El funcionario debe resolverlos antes de emitir el informe técnico.`,
+        );
+      }
     }
 
     const actor = await this.prisma.user.findUnique({

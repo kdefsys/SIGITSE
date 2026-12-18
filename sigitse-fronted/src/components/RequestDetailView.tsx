@@ -77,6 +77,8 @@ const ACTION_LABELS: Record<string, string> = {
   CONCLUSION_EMITIDA: 'Documento de conclusión emitido',
   CERTIFICADO_EMITIDO: 'Certificado ITSE demostrativo emitido',
   SUBSANACION_ENVIADA: 'Subsanación enviada por el administrado',
+  CONFLICTO_SINCRONIZACION_DETECTADO: 'Conflicto de sincronización offline detectado',
+  CONFLICTO_SINCRONIZACION_RESUELTO: 'Conflicto de sincronización descartado',
 };
 
 function readableAction(action: string) {
@@ -118,6 +120,8 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
   const [loading, setLoading] = useState(true);
   const [generatingReport, setGeneratingReport] = useState(false);
   const [downloadingTarget, setDownloadingTarget] = useState<string | null>(null);
+  const [dismissingConflictId, setDismissingConflictId] = useState<number | null>(null);
+  const [dismissNotes, setDismissNotes] = useState<Record<number, string>>({});
 
   useEffect(() => {
     let active = true;
@@ -189,6 +193,42 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
       );
     } finally {
       setGeneratingReport(false);
+    }
+  };
+
+  const handleDismissSyncConflict = async (operationId: number) => {
+    const note = (dismissNotes[operationId] ?? '').trim();
+    if (!note) {
+      setError('Ingresa el motivo para descartar el conflicto y conservar la versión vigente.');
+      return;
+    }
+
+    setDismissingConflictId(operationId);
+    setError('');
+    setNotice('');
+    try {
+      const { data } = await api.post<ItseRequest>(
+        `/itse/${requestId}/sync-conflicts/${operationId}/dismiss`,
+        { note },
+      );
+      setRequest(data);
+      setDismissNotes((current) => {
+        const next = { ...current };
+        delete next[operationId];
+        return next;
+      });
+      setNotice('Conflicto de sincronización descartado conservando la versión vigente.');
+    } catch (cause: unknown) {
+      const message = isAxiosError<{ message?: string | string[] }>(cause)
+        ? cause.response?.data?.message
+        : undefined;
+      setError(
+        Array.isArray(message)
+          ? message.join('. ')
+          : (message ?? 'No se pudo descartar el conflicto de sincronización.'),
+      );
+    } finally {
+      setDismissingConflictId(null);
     }
   };
 
@@ -293,47 +333,53 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                   >
                     {request.title || `Expediente #${request.id}`}
                   </h1>
+                  <div className="ds-header-meta-row">
+                    {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
+                    <StatusBadge status={request.status} />
+                    {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  {request.certificate && request.status === 'APROBADO' && (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn-sm ds-btn-primary"
-                      disabled={downloadingTarget !== null}
-                      onClick={() =>
-                        void downloadAttachment(
-                          `/itse/${requestId}/certificate/download`,
-                          `${request.certificate!.certificateNumber}.pdf`,
-                          'certificate',
-                          'No se pudo descargar el certificado ITSE.',
-                        )
-                      }
-                    >
-                      {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
-                    </button>
-                  )}
-                  {(request.hasCargo || request.expedienteNumber) && (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn-sm ds-btn-secondary"
-                      disabled={downloadingTarget !== null}
-                      onClick={() =>
-                        void downloadAttachment(
-                          `/itse/${requestId}/cargo/download`,
-                          `cargo-${request.expedienteNumber ?? request.id}.pdf`,
-                          'cargo',
-                          'No se pudo descargar el cargo de recepción.',
-                        )
-                      }
-                    >
-                      {downloadingTarget === 'cargo' ? 'Descargando cargo...' : 'Descargar cargo (PDF)'}
-                    </button>
-                  )}
-                  {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
-                  <StatusBadge status={request.status} />
-                  {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
-                </div>
+                {(request.certificate && request.status === 'APROBADO') ||
+                request.hasCargo ||
+                request.expedienteNumber ? (
+                  <div className="ds-header-actions">
+                    {request.certificate && request.status === 'APROBADO' && (
+                      <button
+                        type="button"
+                        className="ds-btn ds-btn-sm ds-btn-primary"
+                        disabled={downloadingTarget !== null}
+                        onClick={() =>
+                          void downloadAttachment(
+                            `/itse/${requestId}/certificate/download`,
+                            `${request.certificate!.certificateNumber}.pdf`,
+                            'certificate',
+                            'No se pudo descargar el certificado ITSE.',
+                          )
+                        }
+                      >
+                        {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
+                      </button>
+                    )}
+                    {(request.hasCargo || request.expedienteNumber) && (
+                      <button
+                        type="button"
+                        className="ds-btn ds-btn-sm ds-btn-secondary"
+                        disabled={downloadingTarget !== null}
+                        onClick={() =>
+                          void downloadAttachment(
+                            `/itse/${requestId}/cargo/download`,
+                            `cargo-${request.expedienteNumber ?? request.id}.pdf`,
+                            'cargo',
+                            'No se pudo descargar el cargo de recepción.',
+                          )
+                        }
+                      >
+                        {downloadingTarget === 'cargo' ? 'Descargando cargo...' : 'Descargar cargo (PDF)'}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </div>
 
@@ -424,6 +470,143 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
 
           {activeTab === 'resumen' && (
             <div className="ds-detail-stack" role="tabpanel" aria-labelledby="detail-tab-resumen">
+              {request.syncConflicts && request.syncConflicts.length > 0 && (
+                <section className="ds-panel">
+                  <div
+                    className="ds-panel-header"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+                  >
+                    <div>
+                      <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                        Conflictos de sincronización offline
+                      </h2>
+                      <p className="ds-panel-subtitle">
+                        Operaciones offline puestas en cuarentena para evitar sobrescrituras silenciosas.
+                      </p>
+                    </div>
+                    <span className="ds-lozenge ds-lozenge-danger tnum">
+                      {request.syncConflicts.length} en cuarentena
+                    </span>
+                  </div>
+                  <div className="ds-panel-body" style={{ display: 'grid', gap: '12px' }}>
+                    {request.syncConflicts.map((conflict) => {
+                      const noteValue = dismissNotes[conflict.id] ?? '';
+                      const isDismissing = dismissingConflictId === conflict.id;
+                      const inputId = `dismiss-conflict-note-${conflict.id}`;
+                      return (
+                        <article
+                          key={conflict.id}
+                          style={{
+                            padding: '12px',
+                            border: '1px solid var(--ds-border)',
+                            borderRadius: 'var(--ds-radius-md)',
+                            backgroundColor: 'var(--ds-surface-sunken)',
+                            display: 'grid',
+                            gap: '8px',
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              gap: '8px',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 'var(--ds-text-body)', color: 'var(--ds-text)' }}>
+                                {conflict.operationType === 'SAVE_DRAFT'
+                                  ? 'Borrador de catálogo'
+                                  : 'Fotografía de inspección'}
+                              </strong>
+                              <span className="mono" style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)' }}>
+                                {conflict.clientOperationId}
+                              </span>
+                            </div>
+                            <span className="ds-lozenge ds-lozenge-danger">En cuarentena</span>
+                          </div>
+
+                          <p style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text)' }}>
+                            {conflict.conflictReason ?? 'La visita cambió en el servidor respecto al estado descargado.'}
+                          </p>
+
+                          <div
+                            className="tnum"
+                            style={{
+                              display: 'flex',
+                              gap: '16px',
+                              flexWrap: 'wrap',
+                              fontSize: 'var(--ds-text-body-sm)',
+                              color: 'var(--ds-text-subtle)',
+                            }}
+                          >
+                            <span>
+                              <strong>Inspector:</strong> {conflict.actor.name}
+                            </span>
+                            <span>
+                              <strong>Registrado en campo:</strong> {formatDate(conflict.clientRecordedAt)}
+                            </span>
+                            <span>
+                              <strong>Recibido:</strong> {formatDate(conflict.receivedAt)}
+                            </span>
+                            {conflict.baseRevision !== null && (
+                              <span>
+                                <strong>Revisión base:</strong> {conflict.baseRevision}
+                              </span>
+                            )}
+                          </div>
+
+                          {user?.role === Role.FUNCIONARIO && conflict.status === 'CONFLICTO' && (
+                            <form
+                              onSubmit={(event) => {
+                                event.preventDefault();
+                                void handleDismissSyncConflict(conflict.id);
+                              }}
+                              style={{ display: 'grid', gap: '8px', marginTop: '4px' }}
+                            >
+                              <div className="ds-field" style={{ marginBottom: 0 }}>
+                                <label className="ds-label" htmlFor={inputId}>
+                                  Motivo para descartar y conservar la versión vigente
+                                  <span className="ds-required"> *</span>
+                                </label>
+                                <input
+                                  id={inputId}
+                                  type="text"
+                                  maxLength={1000}
+                                  className="ds-input"
+                                  placeholder="Ejemplo: Se conserva la visita vigente tras reasignación."
+                                  value={noteValue}
+                                  disabled={isDismissing}
+                                  onChange={(event) =>
+                                    setDismissNotes((current) => ({
+                                      ...current,
+                                      [conflict.id]: event.target.value,
+                                    }))
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <button
+                                  type="submit"
+                                  className="ds-btn ds-btn-sm ds-btn-primary"
+                                  disabled={isDismissing || !noteValue.trim()}
+                                  aria-busy={isDismissing}
+                                >
+                                  {isDismissing
+                                    ? 'Descartando...'
+                                    : 'Descartar conflicto y conservar versión vigente'}
+                                </button>
+                              </div>
+                            </form>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               <section className="ds-panel">
                 <div className="ds-panel-header">
                   <h2 className="ds-panel-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
@@ -991,7 +1174,12 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                         <button
                           type="button"
                           className="ds-btn ds-btn-sm ds-btn-secondary"
-                          disabled={generatingReport || downloadingTarget !== null}
+                          disabled={
+                            generatingReport ||
+                            downloadingTarget !== null ||
+                            (request.pendingSyncConflictsCount ?? 0) > 0
+                          }
+                          aria-busy={generatingReport}
                           onClick={() => void generateTechnicalReport()}
                         >
                           {generatingReport
@@ -1022,6 +1210,16 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                       )}
                     </div>
                   </div>
+                  {(request.pendingSyncConflictsCount ?? 0) > 0 && (
+                    <div className="ds-panel-body" style={{ paddingBottom: request.latestTechnicalReport ? 0 : undefined }}>
+                      <div className="ds-banner ds-banner-warning" role="alert" style={{ marginBottom: 0 }}>
+                        <AlertCircleIcon size={16} className="ds-banner-icon" />
+                        <span>
+                          La emisión del informe técnico está bloqueada mientras existan conflictos de sincronización en cuarentena.
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   {request.latestTechnicalReport && (
                     <div className="ds-panel-body">
                       <dl className="ds-kv-grid">
