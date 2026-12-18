@@ -200,6 +200,32 @@ describe('AppController (e2e)', () => {
       .expect(403);
   });
 
+  it('/itse/1/inspection-sync/* and sync-conflicts dismiss enforce auth and role guards', async () => {
+    await request(app.getHttpServer())
+      .post('/itse/1/inspection-sync/draft')
+      .send({})
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/itse/1/inspection-sync/photos')
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/itse/1/sync-conflicts/1/dismiss')
+      .send({})
+      .expect(401);
+
+    findUserById.mockResolvedValue({
+      id: 7,
+      email: 'inspector@example.com',
+      role: Role.INSPECTOR,
+    });
+    const inspectorToken = await app.get(JwtService).signAsync({ sub: 7 });
+    await request(app.getHttpServer())
+      .post('/itse/1/sync-conflicts/1/dismiss')
+      .set('Authorization', `Bearer ${inspectorToken}`)
+      .send({ note: 'Intento no autorizado' })
+      .expect(403);
+  });
+
   afterEach(async () => {
     await app.close();
   });

@@ -144,6 +144,17 @@ enum ConclusionRoute {
   CIERRE_ANTICIPADO_CAMPO
 }
 
+enum InspectionSyncOperationType {
+  SAVE_DRAFT
+  UPLOAD_PHOTO
+}
+
+enum InspectionSyncStatus {
+  APLICADO
+  CONFLICTO
+  DESCARTADO
+}
+
 model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
@@ -178,6 +189,8 @@ model User {
   startedLiftingVerifications ObservationLifting[] @relation("ObservationLiftingVerifierStart")
   resolvedObservationLiftings ObservationLifting[] @relation("ObservationLiftingResolver")
   verifiedLiftingItems        ObservationLiftingItem[] @relation("LiftingItemVerifier")
+  syncOperations              InspectionSyncOperation[] @relation("SyncOperationActor")
+  resolvedSyncConflicts       InspectionSyncOperation[] @relation("SyncOperationResolver")
 
   @@unique([documentType, documentNumber])
 }
@@ -230,6 +243,7 @@ model ItseRequest {
   inspectionRespondedAt        DateTime?
   inspectionChecklist          Json?
   inspectionCatalogDraft       Json?
+  inspectionRevision           Int                     @default(0)
   reviewObservation            String?
   reviewCategories             String[]                @default([])
   subsanationNote              String?
@@ -238,6 +252,7 @@ model ItseRequest {
   observationLifting           ObservationLifting?
   visits                       InspectionVisit[]
   inspectionPhotos             InspectionPhoto[]
+  syncOperations               InspectionSyncOperation[]
   technicalReports             TechnicalReport[]
   conclusionDocument           ConclusionDocument?
   certificate                  ItseCertificate?
@@ -405,9 +420,10 @@ model InspectionPhoto {
   mimeType      String
   size          Int
   path          String
-  uploadedById  Int?
-  uploadedBy    User?            @relation("InspectionPhotoAuthor", fields: [uploadedById], references: [id], onDelete: SetNull)
-  createdAt     DateTime         @default(now())
+  uploadedById      Int?
+  uploadedBy        User?            @relation("InspectionPhotoAuthor", fields: [uploadedById], references: [id], onDelete: SetNull)
+  clientOperationId String?          @unique @db.VarChar(64)
+  createdAt         DateTime         @default(now())
 
   @@index([itseRequestId, createdAt])
   @@index([visitId])
@@ -519,4 +535,29 @@ model ObservationLiftingItem {
 
   @@unique([observationLiftingId, itemCode])
   @@index([observationLiftingId, id])
+}
+
+model InspectionSyncOperation {
+  id                   Int                         @id @default(autoincrement())
+  clientOperationId    String                      @unique @db.VarChar(64)
+  itseRequestId        Int
+  itseRequest          ItseRequest                 @relation(fields: [itseRequestId], references: [id], onDelete: Cascade)
+  visitId              Int?
+  actorId              Int
+  actor                User                        @relation("SyncOperationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  operationType        InspectionSyncOperationType
+  status               InspectionSyncStatus
+  baseRevision         Int?
+  clientRecordedAt     DateTime
+  receivedAt           DateTime                    @default(now())
+  conflictReason       String?
+  payload              Json?
+  quarantinedPhotoPath String?
+  resolvedAt           DateTime?
+  resolvedById         Int?
+  resolvedBy           User?                       @relation("SyncOperationResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote       String?
+
+  @@index([itseRequestId, status])
+  @@index([actorId, receivedAt])
 }
