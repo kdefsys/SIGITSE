@@ -7,6 +7,7 @@ import {
   Get,
   Headers,
   MaxFileSizeValidator,
+  Optional,
   ParseFilePipe,
   ParseIntPipe,
   Param,
@@ -25,8 +26,9 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import { createReadStream } from 'fs';
 import { randomUUID } from 'crypto';
-import { extname, resolve } from 'path';
+import { extname } from 'path';
 import { ItseService } from './itse.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import { MAX_PDF_SIZE_BYTES } from './pdf-validation';
 import { MAX_PHOTO_SIZE_BYTES } from './image-validation';
 import { ReviewItseDto } from './dto/review-itse.dto';
@@ -61,7 +63,16 @@ type AuthenticatedRequest = Request & {
 
 @Controller('itse')
 export class ItseController {
-  constructor(private readonly itseService: ItseService) {}
+  private readonly defaultFileStorage = new FileStorageService();
+
+  constructor(
+    private readonly itseService: ItseService,
+    @Optional() private readonly fileStorage?: FileStorageService,
+  ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
   @Roles('ADMINISTRADO')
@@ -345,13 +356,11 @@ export class ItseController {
       req.user.role,
     );
     const filename = encodeURIComponent(document.originalName);
-    return new StreamableFile(
-      createReadStream(resolve(process.cwd(), document.path)),
-      {
-        type: document.mimeType,
-        disposition: `attachment; filename*=UTF-8''${filename}`,
-      },
-    );
+    const stream = await this.storage.getDownloadStream(document.path);
+    return new StreamableFile(stream, {
+      type: document.mimeType,
+      disposition: `attachment; filename*=UTF-8''${filename}`,
+    });
   }
 
   @UseGuards(JwtAuthGuard, RolesGuard)
@@ -627,7 +636,8 @@ export class ItseController {
       req.user.role,
     );
     const filename = encodeURIComponent(photo.originalName);
-    return new StreamableFile(createReadStream(resolve(process.cwd(), photo.path)), {
+    const stream = await this.storage.getDownloadStream(photo.path);
+    return new StreamableFile(stream, {
       type: photo.mimeType,
       disposition: `attachment; filename*=UTF-8''${filename}`,
     });

@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   LiftingVerificationMode,
@@ -13,6 +14,7 @@ import {
   VisitType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import { validateImageFile } from './image-validation';
@@ -34,10 +36,17 @@ const MAX_INSPECTION_PHOTOS = 40;
 
 @Injectable()
 export class ItseInspectionService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   async saveDraft(
     requestId: number,
@@ -177,52 +186,58 @@ export class ItseInspectionService {
 
     await validateImageFile(file);
 
-    return this.prisma.$transaction(async (transaction) => {
-      if (activeVisit && activeVisit.status === VisitStatus.PROGRAMADA) {
-        await transaction.inspectionVisit.update({
-          where: { id: activeVisit.id },
-          data: { status: VisitStatus.INICIADA },
+    const storedPath = await this.storage.persistUploadedFile(file);
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        if (activeVisit && activeVisit.status === VisitStatus.PROGRAMADA) {
+          await transaction.inspectionVisit.update({
+            where: { id: activeVisit.id },
+            data: { status: VisitStatus.INICIADA },
+          });
+        }
+
+        const photo = await transaction.inspectionPhoto.create({
+          data: {
+            itseRequestId: requestId,
+            visitId: activeVisit?.id ?? null,
+            itemCode,
+            caption,
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            uploadedById: userId,
+          },
+          select: {
+            id: true,
+            visitId: true,
+            itemCode: true,
+            caption: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+            uploadedBy: { select: { id: true, name: true, email: true } },
+          },
         });
-      }
 
-      const photo = await transaction.inspectionPhoto.create({
-        data: {
-          itseRequestId: requestId,
-          visitId: activeVisit?.id ?? null,
-          itemCode,
-          caption,
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          uploadedById: userId,
-        },
-        select: {
-          id: true,
-          visitId: true,
-          itemCode: true,
-          caption: true,
-          originalName: true,
-          mimeType: true,
-          size: true,
-          createdAt: true,
-          uploadedBy: { select: { id: true, name: true, email: true } },
-        },
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId,
+          actorId: userId,
+          action: HISTORY_ACTION.INSPECTION_PHOTO_UPLOADED,
+          description: itemCode
+            ? `Evidencia fotográfica vinculada al ítem ${itemCode}: ${caption}.`
+            : `Evidencia fotográfica adjuntada al panel general: ${caption}.`,
+        });
+
+        return photo;
       });
-
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId,
-        actorId: userId,
-        action: HISTORY_ACTION.INSPECTION_PHOTO_UPLOADED,
-        description: itemCode
-          ? `Evidencia fotográfica vinculada al ítem ${itemCode}: ${caption}.`
-          : `Evidencia fotográfica adjuntada al panel general: ${caption}.`,
-      });
-
-      return photo;
-    });
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async deletePhoto(
@@ -281,7 +296,7 @@ export class ItseInspectionService {
     }
 
     await this.prisma.inspectionPhoto.delete({ where: { id: photoId } });
-    await removeUploadedFile(photo.path);
+    await this.storage.deleteStoredFile(photo.path);
     return { deletedId: photoId };
   }
 

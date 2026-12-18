@@ -14,6 +14,7 @@ import {
   Role,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import { calculateDueDate, dateOnlyUtc, limaDate } from './business-calendar';
 import {
   evaluateDocumentResolution,
@@ -39,11 +40,18 @@ const DOCUMENT_SUBSANATION_BUSINESS_DAYS = 2;
 
 @Injectable()
 export class ItseDocumentReviewService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
     @Optional() private readonly closingService?: ItseClosingService,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   async createRequirement(
     requestId: number,
@@ -184,52 +192,58 @@ export class ItseDocumentReviewService {
 
     await validatePdfFile(file);
 
+    const storedPath = await this.storage.persistUploadedFile(file);
     const requirementId = request.documentRequirement.id;
-    return this.prisma.$transaction(async (transaction) => {
-      const latestDoc = await transaction.document.findFirst({
-        where: { itseRequestId: requestId, documentType },
-        orderBy: [{ version: 'desc' }, { id: 'desc' }],
-        select: { version: true },
-      });
-      const nextVersion = (latestDoc?.version ?? 0) + 1;
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const latestDoc = await transaction.document.findFirst({
+          where: { itseRequestId: requestId, documentType },
+          orderBy: [{ version: 'desc' }, { id: 'desc' }],
+          select: { version: true },
+        });
+        const nextVersion = (latestDoc?.version ?? 0) + 1;
 
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          documentType,
-          version: nextVersion,
-          itseRequestId: requestId,
-          documentRequirementId: requirementId,
-        },
-        select: {
-          id: true,
-          documentType: true,
-          version: true,
-          documentRequirementId: true,
-          originalName: true,
-          mimeType: true,
-          size: true,
-          createdAt: true,
-        },
-      });
+        const document = await transaction.document.create({
+          data: {
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            documentType,
+            version: nextVersion,
+            itseRequestId: requestId,
+            documentRequirementId: requirementId,
+          },
+          select: {
+            id: true,
+            documentType: true,
+            version: true,
+            documentRequirementId: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
+        });
 
-      const typeLabel =
-        documentType === DocumentType.DECLARACION_JURADA
-          ? 'Declaración Jurada (Anexo 4)'
-          : 'Subsanación documental';
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId,
-        actorId: userId,
-        action: HISTORY_ACTION.DOCUMENT_SUBSANATION_UPLOADED,
-        description: `Se adjuntó ${typeLabel} v${nextVersion}: ${file.originalname} (se conservan las versiones anteriores).`,
+        const typeLabel =
+          documentType === DocumentType.DECLARACION_JURADA
+            ? 'Declaración Jurada (Anexo 4)'
+            : 'Subsanación documental';
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId,
+          actorId: userId,
+          action: HISTORY_ACTION.DOCUMENT_SUBSANATION_UPLOADED,
+          description: `Se adjuntó ${typeLabel} v${nextVersion}: ${file.originalname} (se conservan las versiones anteriores).`,
+        });
+        return document;
       });
-      return document;
-    });
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async respondRequirement(
