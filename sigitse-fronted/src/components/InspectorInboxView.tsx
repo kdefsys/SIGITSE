@@ -13,12 +13,23 @@ import {
 } from '../utils/request-workflow';
 import { AlertCircleIcon, SearchIcon } from './ui/Icons';
 import { StatusBadge } from './ui/StatusBadge';
+import type {
+  DownloadedInspectionRecord,
+  PendingSyncOperation,
+} from '../utils/offline-inspection-store';
 
 interface InspectorInboxViewProps {
   requests: ItseRequest[];
   loading: boolean;
   error: string;
   generatingReportId: number | null;
+  isOnline?: boolean;
+  offlineRecords?: Record<number, DownloadedInspectionRecord>;
+  offlineOpsByRequest?: Record<number, PendingSyncOperation[]>;
+  downloadingOfflineId?: number | null;
+  syncingRequestId?: number | null;
+  onDownloadOffline?: (requestId: number) => void;
+  onSyncRequest?: (requestId: number) => void;
   onRetry: () => void;
   onInspect: (requestId: number) => void;
   onVerifyLifting: (requestId: number) => void;
@@ -65,6 +76,13 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
   loading,
   error,
   generatingReportId,
+  isOnline = true,
+  offlineRecords = {},
+  offlineOpsByRequest = {},
+  downloadingOfflineId = null,
+  syncingRequestId = null,
+  onDownloadOffline,
+  onSyncRequest,
   onRetry,
   onInspect,
   onVerifyLifting,
@@ -79,6 +97,43 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
     () => filterAndSortInspectorRequests(requests, filter, query),
     [requests, filter, query],
   );
+
+  const renderOfflineBadges = (req: ItseRequest) => {
+    const cached = offlineRecords[req.id];
+    const localOps = offlineOpsByRequest[req.id] ?? [];
+    const hasConflict =
+      (req.pendingSyncConflictsCount ?? 0) > 0 ||
+      localOps.some((op) => op.status === 'CONFLICTO');
+    const hasError = localOps.some((op) => op.status === 'ERROR');
+    const pendingCount = localOps.filter(
+      (op) => op.status === 'PENDIENTE' || op.status === 'SINCRONIZANDO',
+    ).length;
+
+    if (!cached && !hasConflict && !hasError && pendingCount === 0) {
+      return null;
+    }
+
+    return (
+      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+        {cached && (
+          <span className="ds-lozenge ds-lozenge-info">Disponible offline</span>
+        )}
+        {hasConflict && (
+          <span className="ds-lozenge ds-lozenge-danger">
+            Conflicto de sincronización
+          </span>
+        )}
+        {hasError && !hasConflict && (
+          <span className="ds-lozenge ds-lozenge-danger">Error de sync</span>
+        )}
+        {pendingCount > 0 && (
+          <span className="ds-lozenge ds-lozenge-warning tnum">
+            Pendiente de sync ({pendingCount})
+          </span>
+        )}
+      </div>
+    );
+  };
 
   const renderStageBadge = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
     if (stageInfo.stage === 'OTRO' && !getPendingSuspendedVisit(req)) {
@@ -98,9 +153,17 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
     const canInspect = stageInfo.stage === 'POR_INSPECCIONAR' && !pendingSuspended;
     const canGenerateReport = stageInfo.stage === 'INFORME_PENDIENTE';
     const isGenerating = generatingReportId === req.id;
+    const cachedRecord = offlineRecords[req.id];
+    const localOps = offlineOpsByRequest[req.id] ?? [];
+    const syncableOpsCount = localOps.filter(
+      (op) => op.status === 'PENDIENTE' || op.status === 'ERROR',
+    ).length;
+    const isDownloading = downloadingOfflineId === req.id;
+    const isSyncing = syncingRequestId === req.id;
     const isInProgress =
       req.activeVisit?.status === 'INICIADA' ||
-      (req.inspectionCatalog?.items?.length ?? 0) > 0;
+      (req.inspectionCatalog?.items?.length ?? 0) > 0 ||
+      Boolean(cachedRecord?.lastLocalSavedAt);
 
     return (
       <div className="ds-table-actions">
@@ -108,6 +171,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
           <button
             type="button"
             className={`ds-btn ds-btn-sm ${awaitingLiftingVisit ? 'ds-btn-secondary' : 'ds-btn-primary'}`}
+            disabled={!isOnline}
             onClick={() => onVerifyLifting(req.id)}
           >
             {awaitingLiftingVisit ? 'Ver verificación' : 'Verificar levantamiento'}
@@ -117,16 +181,48 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-primary"
+            disabled={!isOnline && !cachedRecord}
+            title={
+              !isOnline && !cachedRecord
+                ? 'Descarga la inspección mientras tengas internet para trabajarla offline.'
+                : undefined
+            }
             onClick={() => onInspect(req.id)}
           >
             {isInProgress ? 'Continuar inspección' : 'Completar inspección'}
+          </button>
+        )}
+        {canInspect && isOnline && onDownloadOffline && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-secondary"
+            disabled={isDownloading}
+            aria-busy={isDownloading}
+            onClick={() => onDownloadOffline(req.id)}
+          >
+            {isDownloading
+              ? 'Descargando...'
+              : cachedRecord
+                ? 'Actualizar copia offline'
+                : 'Descargar offline'}
+          </button>
+        )}
+        {syncableOpsCount > 0 && isOnline && onSyncRequest && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-secondary"
+            disabled={isSyncing}
+            aria-busy={isSyncing}
+            onClick={() => onSyncRequest(req.id)}
+          >
+            {isSyncing ? 'Sincronizando...' : `Sincronizar (${syncableOpsCount})`}
           </button>
         )}
         {canGenerateReport && (
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-primary"
-            disabled={isGenerating}
+            disabled={isGenerating || !isOnline || (req.pendingSyncConflictsCount ?? 0) > 0}
             aria-busy={isGenerating}
             onClick={() => onGenerateReport(req)}
           >
@@ -136,6 +232,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
         <button
           type="button"
           className="ds-btn ds-btn-sm ds-btn-secondary"
+          disabled={!isOnline}
           onClick={() => onViewDetail(req.id)}
         >
           Ver detalle
@@ -161,12 +258,19 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <span
-          className="tnum"
-          style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)' }}
-        >
-          Mostrando {filtered.length} de {requests.length} inspecciones
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span
+            className={`ds-lozenge ${isOnline ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}
+          >
+            {isOnline ? 'En línea' : 'Sin conexión · modo offline'}
+          </span>
+          <span
+            className="tnum"
+            style={{ fontSize: 'var(--ds-text-body-sm)', color: 'var(--ds-text-subtlest)' }}
+          >
+            Mostrando {filtered.length} de {requests.length} inspecciones
+          </span>
+        </div>
       </div>
 
       <div className="ds-filter-tabs" role="tablist" aria-label="Filtros de inspecciones asignadas">
@@ -230,6 +334,15 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
 
   return (
     <div>
+      {!isOnline && (
+        <div className="ds-banner ds-banner-warning" role="status" style={{ marginBottom: 'var(--ds-space-200)' }}>
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>
+            Sin conexión a internet. Se muestran tus visitas descargadas para trabajo en campo; los avances y fotografías se sincronizarán automáticamente al reconectar.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="ds-banner ds-banner-danger" role="alert">
           <AlertCircleIcon size={16} className="ds-banner-icon" />
@@ -292,6 +405,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
                           {stageInfo.detailText && (
                             <span className="ds-table-meta">{stageInfo.detailText}</span>
                           )}
+                          {renderOfflineBadges(req)}
                         </div>
                       </td>
                       <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
@@ -339,6 +453,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
                         {stageInfo.detailText}
                       </span>
                     )}
+                    {renderOfflineBadges(req)}
                   </div>
                 </div>
 

@@ -1,7 +1,8 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import api from '../api/axios';
 import { errorMessage } from '../api/error-message';
+import { useAuth } from '../context/auth-context';
 import {
   INSPECTION_67_CATALOG,
   INSPECTION_BLOCK_META,
@@ -11,6 +12,7 @@ import type {
   ApplicantConformity,
   DeliveryReceiptStatus,
   InspectionCatalogBlock,
+  InspectionCatalogPayload,
   InspectionChecklistStatus,
   InspectionPhoto,
   ItseRequest,
@@ -31,6 +33,14 @@ import {
   getPendingSuspendedVisit,
   SUSPENSION_CAUSE_LABELS,
 } from '../utils/request-workflow';
+import {
+  getBrowserOfflineStore,
+  type DownloadedInspectionRecord,
+  type LocalSyncState,
+  type PendingSyncOperation,
+} from '../utils/offline-inspection-store';
+import { syncRequestOperations } from '../utils/offline-sync-engine';
+import { axiosOfflineSyncTransport } from '../utils/offline-sync-transport';
 
 type WorkspaceSection = InspectionCatalogBlock | 'EVIDENCIAS';
 type ItemFilter = 'ALL' | 'UNANSWERED' | 'NO_CUMPLE' | 'NO_APLICA';
@@ -44,7 +54,31 @@ interface ItemAnswerState {
 interface Props {
   requestId: number;
   onBack: () => void;
+  onSynced?: () => void | Promise<void>;
   onCompleted: () => void | Promise<void>;
+}
+
+const SYNC_STATE_BADGE: Record<LocalSyncState, { label: string; tone: string }> = {
+  GUARDADO_LOCAL: { label: 'Guardado local', tone: 'ds-lozenge-warning' },
+  PENDIENTE: { label: 'Pendiente', tone: 'ds-lozenge-warning' },
+  SINCRONIZANDO: { label: 'Sincronizando', tone: 'ds-lozenge-info' },
+  SINCRONIZADO: { label: 'Sincronizado', tone: 'ds-lozenge-success' },
+  ERROR: { label: 'Error de sync', tone: 'ds-lozenge-danger' },
+  CONFLICTO: { label: 'Conflicto', tone: 'ds-lozenge-danger' },
+};
+
+function isOfflineNetworkError(cause: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  return isAxiosError(cause) && !cause.response;
+}
+
+function formatLocalTime(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });
 }
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -79,11 +113,21 @@ function selectToBool(value: '' | 'true' | 'false'): boolean | null {
 export const InspectionWorkspaceView: React.FC<Props> = ({
   requestId,
   onBack,
+  onSynced,
   onCompleted,
 }) => {
+  const { user } = useAuth();
   const formId = useId();
   const inlineFileRef = useRef<HTMLInputElement | null>(null);
   const panelFileRef = useRef<HTMLInputElement | null>(null);
+  const syncLockRef = useRef(false);
+
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [offlineRecord, setOfflineRecord] = useState<DownloadedInspectionRecord | null>(null);
+  const [pendingOps, setPendingOps] = useState<PendingSyncOperation[]>([]);
+  const [syncingNow, setSyncingNow] = useState(false);
 
   const [request, setRequest] = useState<ItseRequest | null>(null);
   const [loading, setLoading] = useState(true);
@@ -170,25 +214,84 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
     }
   };
 
+  const refreshOfflineState = useCallback(async () => {
+    if (!user) return;
+    const store = getBrowserOfflineStore();
+    const [rec, ops] = await Promise.all([
+      store.getDownloadedVisit(requestId, user.id),
+      store.listOperationsForRequest(requestId, user.id),
+    ]);
+    setOfflineRecord(rec);
+    setPendingOps(ops);
+  }, [requestId, user]);
+
   useEffect(() => {
     let active = true;
-    api
-      .get<ItseRequest>(`/itse/${requestId}`)
-      .then(({ data }) => {
-        if (active) hydrateFromRequest(data);
-      })
-      .catch((cause: unknown) => {
-        if (active) {
-          setError(errorMessage(cause, 'No se pudo cargar la hoja de inspección.'));
+    const loadWorkspace = async () => {
+      const store = getBrowserOfflineStore();
+      const userId = user?.id ?? null;
+      try {
+        const { data } = await api.get<ItseRequest>(`/itse/${requestId}`);
+        if (!active) return;
+        let effectiveRequest = data;
+        if (userId) {
+          const openServerIds = new Set(
+            (data.syncConflicts ?? []).map((c) => c.clientOperationId),
+          );
+          const existingOps = await store.listOperationsForRequest(requestId, userId);
+          for (const op of existingOps) {
+            if (op.status === 'CONFLICTO' && !openServerIds.has(op.clientOperationId)) {
+              await store.removeOperation(op.clientOperationId);
+            }
+          }
+          const saved = await store.saveDownloadedVisit(data, userId);
+          effectiveRequest = saved.request;
+          const [rec, ops] = await Promise.all([
+            store.getDownloadedVisit(requestId, userId),
+            store.listOperationsForRequest(requestId, userId),
+          ]);
+          if (active) {
+            setOfflineRecord(rec);
+            setPendingOps(ops);
+          }
         }
-      })
-      .finally(() => {
+        if (active) {
+          hydrateFromRequest(effectiveRequest);
+        }
+      } catch (cause: unknown) {
+        if (!active) return;
+        if (userId && isOfflineNetworkError(cause)) {
+          const [rec, ops] = await Promise.all([
+            store.getDownloadedVisit(requestId, userId),
+            store.listOperationsForRequest(requestId, userId),
+          ]);
+          if (active && rec) {
+            setIsOnline(false);
+            setOfflineRecord(rec);
+            setPendingOps(ops);
+            hydrateFromRequest(rec.request);
+            setError('');
+            return;
+          }
+        }
+        setError(
+          errorMessage(
+            cause,
+            userId && isOfflineNetworkError(cause)
+              ? 'Sin conexión y sin copia offline descargada para este expediente.'
+              : 'No se pudo cargar la hoja de inspección.',
+          ),
+        );
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+
+    void loadWorkspace();
     return () => {
       active = false;
     };
-  }, [requestId]);
+  }, [requestId, user?.id]);
 
   const stats = useMemo(() => {
     let answered = 0;
@@ -239,7 +342,33 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
 
   const pendingSuspended = request ? getPendingSuspendedVisit(request) : null;
   const isReadOnly = Boolean(request?.inspectionRespondedAt) || Boolean(pendingSuspended);
-  const busy = savingDraft || submittingFinal || uploadingPhoto || suspending;
+  const localConflictOps = useMemo(
+    () => pendingOps.filter((op) => op.status === 'CONFLICTO'),
+    [pendingOps],
+  );
+  const pendingPhotoOps = useMemo(
+    () => pendingOps.filter((op) => op.operationType === 'UPLOAD_PHOTO'),
+    [pendingOps],
+  );
+  const serverOpenConflicts = useMemo(
+    () => (request?.syncConflicts ?? []).filter((conflict) => conflict.status === 'CONFLICTO'),
+    [request?.syncConflicts],
+  );
+  const hasSyncConflicts =
+    localConflictOps.length > 0 ||
+    serverOpenConflicts.length > 0 ||
+    (request?.pendingSyncConflictsCount ?? 0) > 0;
+  const hasUnsyncedOps = useMemo(
+    () =>
+      pendingOps.some(
+        (op) =>
+          op.status === 'PENDIENTE' ||
+          op.status === 'ERROR' ||
+          op.status === 'SINCRONIZANDO',
+      ),
+    [pendingOps],
+  );
+  const busy = savingDraft || submittingFinal || uploadingPhoto || suspending || syncingNow;
 
   const setItemStatus = (code: string, status: InspectionChecklistStatus) => {
     setAnswers((current) => {
@@ -282,7 +411,8 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
     });
   };
 
-  const buildCatalogPayload = () => ({
+  const buildCatalogPayload = (): InspectionCatalogPayload => ({
+    catalogVersion: INSPECTION_CATALOG_VERSION,
     preChecks: {
       riskMatchesEstablishment: selectToBool(riskMatchesEstablishment),
       establishmentImplemented: selectToBool(establishmentImplemented),
@@ -301,16 +431,163 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
       deliveryReceiptStatus: deliveryReceiptStatus || null,
       deliveryReceiptNote: deliveryReceiptNote.trim() || null,
       panelNoPhotoReason: panelNoPhotoReason.trim() || null,
+      compliesRelevantSafety:
+        stats.unanswered === 0 ? stats.noCumpleRelevant === 0 : null,
+      hasMinorObservations:
+        stats.unanswered === 0 ? stats.noCumpleMinor > 0 : null,
     },
   });
+
+  const handleSyncPendingNow = useCallback(
+    async (options?: { silent?: boolean }) => {
+      if (!user || syncLockRef.current) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!options?.silent) {
+          setError('Sin conexión a internet. Reconecta para sincronizar tu avance local.');
+        }
+        return;
+      }
+
+      syncLockRef.current = true;
+      setSyncingNow(true);
+      if (!options?.silent) {
+        setError('');
+        setFeedback('');
+      }
+      try {
+        const store = getBrowserOfflineStore();
+        const summary = await syncRequestOperations({
+          requestId,
+          userId: user.id,
+          store,
+          transport: axiosOfflineSyncTransport,
+          extractError: (cause) =>
+            errorMessage(cause, 'No se pudo sincronizar la operación pendiente.'),
+        });
+        if (summary.appliedCount > 0 && summary.conflictCount === 0 && summary.errorCount === 0) {
+          try {
+            const { data } = await api.get<ItseRequest>(`/itse/${requestId}`);
+            const saved = await store.saveDownloadedVisit(data, user.id);
+            hydrateFromRequest(saved.request);
+          } catch {
+            if (summary.latestRequest) {
+              hydrateFromRequest(summary.latestRequest);
+            }
+          }
+        } else if (summary.latestRequest) {
+          setRequest((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  inspectionRevision:
+                    summary.latestRequest?.inspectionRevision ?? prev.inspectionRevision,
+                  inspectionPhotos:
+                    summary.latestRequest?.inspectionPhotos ?? prev.inspectionPhotos,
+                }
+              : summary.latestRequest,
+          );
+        }
+
+        await refreshOfflineState();
+        await onSynced?.();
+
+        if (summary.conflictCount > 0) {
+          setError(
+            `Operación en cuarentena por conflicto: ${summary.conflictReasons[0] ?? 'La visita cambió en el servidor.'}`,
+          );
+        } else if (summary.errorCount > 0) {
+          setError(
+            summary.errors[0] ?? 'No se pudieron sincronizar todas las operaciones.',
+          );
+        } else if (summary.appliedCount > 0) {
+          setFeedback(
+            `Sincronización completada (${summary.appliedCount} ${summary.appliedCount === 1 ? 'operación aplicada' : 'operaciones aplicadas'}).`,
+          );
+        }
+      } finally {
+        syncLockRef.current = false;
+        setSyncingNow(false);
+      }
+    },
+    [onSynced, refreshOfflineState, requestId, user],
+  );
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsOnline(false);
+      void refreshOfflineState();
+    };
+    const handleOnline = () => {
+      setIsOnline(true);
+      void handleSyncPendingNow({ silent: true });
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [handleSyncPendingNow, refreshOfflineState]);
 
   const handleSaveDraft = async () => {
     setError('');
     setFeedback('');
     setSavingDraft(true);
     try {
+      const payload = buildCatalogPayload();
+      if (user) {
+        const store = getBrowserOfflineStore();
+        const baseRequest = request;
+        if (!baseRequest) return;
+        const { record } = await store.saveLocalDraftOperation({
+          request: baseRequest,
+          userId: user.id,
+          catalogInspection: payload,
+        });
+        setOfflineRecord(record);
+        setRequest(record.request);
+        await refreshOfflineState();
+
+        const onlineNow = typeof navigator === 'undefined' ? isOnline : navigator.onLine && isOnline;
+        if (!onlineNow) {
+          setFeedback(
+            'Borrador guardado localmente en este dispositivo. Se sincronizará automáticamente al recuperar conexión.',
+          );
+          return;
+        }
+
+        const summary = await syncRequestOperations({
+          requestId,
+          userId: user.id,
+          store,
+          transport: axiosOfflineSyncTransport,
+          extractError: (cause) =>
+            errorMessage(cause, 'No se pudo sincronizar el borrador con el servidor.'),
+        });
+        await refreshOfflineState();
+        await onSynced?.();
+
+        if (summary.conflictCount > 0) {
+          setError(
+            `Conflicto detectado: ${summary.conflictReasons[0] ?? 'La visita cambió en el servidor.'} Tus respuestas permanecen resguardadas localmente.`,
+          );
+          return;
+        }
+        if (summary.errorCount > 0) {
+          setFeedback(
+            'Guardado localmente, pero falló el envío al servidor. Usa "Reintentar sincronización" cuando tengas señal estable.',
+          );
+          return;
+        }
+        if (summary.latestRequest) {
+          hydrateFromRequest(summary.latestRequest);
+        }
+        setFeedback('Borrador guardado y sincronizado con el servidor.');
+        return;
+      }
+
       const { data } = await api.put<ItseRequest>(`/itse/${requestId}/inspection-draft`, {
-        catalogInspection: buildCatalogPayload(),
+        catalogInspection: payload,
       });
       hydrateFromRequest(data);
       setFeedback('Borrador guardado correctamente.');
@@ -346,6 +623,33 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
       return;
     }
 
+    const store = getBrowserOfflineStore();
+    const enqueueOffline = async () => {
+      if (!user || !request) {
+        setError('No hay sesión o expediente cargado para encolar la fotografía.');
+        return false;
+      }
+      await store.enqueueLocalPhotoOperation({
+        request,
+        userId: user.id,
+        blob: file,
+        fileName: file.name,
+        mimeType: file.type,
+        size: file.size,
+        caption: caption.trim(),
+        itemCode: itemCode || null,
+      });
+      await refreshOfflineState();
+      await onSynced?.();
+      onDone();
+      setFeedback(
+        itemCode
+          ? `Fotografía guardada localmente para el ítem ${itemCode}. Se enviará al recuperar conexión.`
+          : 'Fotografía guardada localmente en el panel general. Se enviará al recuperar conexión.',
+      );
+      return true;
+    };
+
     const formData = new FormData();
     formData.append('file', file);
     formData.append('caption', caption.trim());
@@ -355,6 +659,11 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
 
     setUploadingPhoto(true);
     try {
+      const onlineNow = typeof navigator === 'undefined' ? isOnline : navigator.onLine && isOnline;
+      if (!onlineNow) {
+        await enqueueOffline();
+        return;
+      }
       const { data } = await api.post<InspectionPhoto>(
         `/itse/${requestId}/inspection-photos`,
         formData,
@@ -368,6 +677,10 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
           : 'Fotografía adjuntada al panel fotográfico general.',
       );
     } catch (cause: unknown) {
+      if (isOfflineNetworkError(cause) && user && request) {
+        await enqueueOffline();
+        return;
+      }
       setError(errorMessage(cause, 'No se pudo adjuntar la fotografía.'));
     } finally {
       setUploadingPhoto(false);
@@ -479,6 +792,26 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
     event.preventDefault();
     setError('');
     setFeedback('');
+
+    const onlineNow = typeof navigator === 'undefined' ? isOnline : navigator.onLine && isOnline;
+    if (!onlineNow) {
+      setError(
+        'No puedes finalizar la visita sin conexión a internet. Guarda tu borrador localmente y finaliza cuando recuperes conectividad.',
+      );
+      return;
+    }
+    if (hasSyncConflicts) {
+      setError(
+        'Existen conflictos de sincronización en cuarentena. Deben revisarse y descartarse antes de finalizar la visita.',
+      );
+      return;
+    }
+    if (hasUnsyncedOps) {
+      setError(
+        'Sincroniza todas tus operaciones locales pendientes antes de finalizar la visita.',
+      );
+      return;
+    }
 
     if (!riskMatchesEstablishment || !establishmentImplemented) {
       setError('Completa las dos comprobaciones previas antes de finalizar la visita.');
@@ -716,7 +1049,7 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                       <button
                         type="submit"
                         className="ds-btn ds-btn-md ds-btn-primary"
-                        disabled={busy}
+                        disabled={busy || !isOnline || hasUnsyncedOps || hasSyncConflicts}
                       >
                         {submittingFinal ? 'Finalizando...' : 'Finalizar visita'}
                       </button>
@@ -724,6 +1057,88 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                   )}
                 </div>
               </div>
+
+              {!isReadOnly && (
+                <div
+                  style={{
+                    marginTop: 'var(--ds-space-150)',
+                    padding: '10px 12px',
+                    borderRadius: 'var(--ds-radius-md)',
+                    border: '1px solid var(--ds-border)',
+                    backgroundColor: 'var(--ds-surface-sunken)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <span
+                      className={`ds-lozenge ${isOnline ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}
+                    >
+                      {isOnline ? 'En línea' : 'Sin conexión'}
+                    </span>
+                    {offlineRecord && (
+                      <span
+                        className={`ds-lozenge ${SYNC_STATE_BADGE[offlineRecord.syncState].tone}`}
+                      >
+                        {SYNC_STATE_BADGE[offlineRecord.syncState].label}
+                      </span>
+                    )}
+                    {pendingOps.length > 0 && (
+                      <span className="ds-table-meta tnum">
+                        {pendingOps.length}{' '}
+                        {pendingOps.length === 1
+                          ? 'operación local en cola'
+                          : 'operaciones locales en cola'}
+                      </span>
+                    )}
+                    {offlineRecord?.lastLocalSavedAt && (
+                      <span className="ds-table-meta tnum">
+                        Último respaldo local: {formatLocalTime(offlineRecord.lastLocalSavedAt)}
+                      </span>
+                    )}
+                  </div>
+                  {hasUnsyncedOps && isOnline && (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-sm ds-btn-secondary"
+                      disabled={busy}
+                      onClick={() => void handleSyncPendingNow()}
+                    >
+                      {syncingNow
+                        ? 'Sincronizando...'
+                        : pendingOps.some((o) => o.status === 'ERROR')
+                          ? 'Reintentar sincronización'
+                          : 'Sincronizar ahora'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {hasSyncConflicts && (
+                <div
+                  className="ds-banner ds-banner-danger"
+                  role="alert"
+                  style={{ marginTop: 'var(--ds-space-150)', marginBottom: 0 }}
+                >
+                  <AlertCircleIcon size={16} className="ds-banner-icon" />
+                  <div>
+                    <strong style={{ display: 'block', marginBottom: '2px' }}>
+                      Trabajo offline en cuarentena por conflicto de sincronización
+                    </strong>
+                    <span>
+                      {(
+                        localConflictOps[0]?.conflictReason ??
+                        serverOpenConflicts[0]?.conflictReason ??
+                        'La visita cambió en el servidor respecto a tu copia descargada.'
+                      )}{' '}
+                      Tus respuestas locales se mantienen resguardadas en este dispositivo y el cierre definitivo queda bloqueado hasta que el funcionario descarte el conflicto en el expediente.
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {request.inspectionRespondedAt && (
                 <div className="ds-banner ds-banner-info" style={{ marginTop: 'var(--ds-space-200)', marginBottom: 0 }}>
@@ -1324,9 +1739,68 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                         }
                       >
                         <PlusIcon size={15} />
-                        <span>{uploadingPhoto ? 'Subiendo fotografía...' : 'Subir fotografía'}</span>
+                        <span>
+                          {uploadingPhoto
+                            ? 'Guardando fotografía...'
+                            : isOnline
+                              ? 'Subir fotografía'
+                              : 'Guardar fotografía offline'}
+                        </span>
                       </button>
                     </div>
+                  </div>
+                )}
+
+                {pendingPhotoOps.length > 0 && (
+                  <div style={{ marginTop: 'var(--ds-space-200)' }}>
+                    <h3
+                      style={{
+                        fontSize: 'var(--ds-text-heading-xs)',
+                        fontWeight: 600,
+                        color: 'var(--ds-text)',
+                        marginBottom: 'var(--ds-space-100)',
+                      }}
+                    >
+                      Fotografías en cola para sincronizar ({pendingPhotoOps.length})
+                    </h3>
+                    <ul className="ds-doc-list">
+                      {pendingPhotoOps.map((op) => {
+                        const isConflict = op.status === 'CONFLICTO';
+                        const isError = op.status === 'ERROR';
+                        return (
+                          <li key={op.clientOperationId} className="ds-doc-item">
+                            <div className="ds-doc-meta">
+                              <strong>
+                                {op.photo?.itemCode ? `[${op.photo.itemCode}] ` : '[Panel general] '}
+                                {op.photo?.caption ?? 'Fotografía en espera'}
+                              </strong>
+                              <span>
+                                {op.photo?.fileName ?? 'imagen'} ·{' '}
+                                {formatBytes(op.photo?.size ?? 0)}
+                                {op.conflictReason
+                                  ? ` · ${op.conflictReason}`
+                                  : op.errorMessage
+                                    ? ` · ${op.errorMessage}`
+                                    : ''}
+                              </span>
+                            </div>
+                            <span
+                              className={`ds-lozenge ${
+                                isConflict || isError
+                                  ? 'ds-lozenge-danger'
+                                  : 'ds-lozenge-warning'
+                              }`}
+                            >
+                              {isConflict
+                                ? 'Conflicto'
+                                : isError
+                                  ? 'Error de sync'
+                                  : 'Pendiente'}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
                 )}
 

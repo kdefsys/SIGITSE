@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { isAxiosError } from 'axios';
 import { useAuth } from '../context/auth-context';
 import api from '../api/axios';
@@ -6,6 +6,13 @@ import { errorMessage } from '../api/error-message';
 import { Role } from '../types';
 import { ACADEMIC_WATERMARK } from '../academic-notice';
 import type { AdminUser, ApplicantProfile, ItseRequest, User } from '../types';
+import {
+  getBrowserOfflineStore,
+  type DownloadedInspectionRecord,
+  type PendingSyncOperation,
+} from '../utils/offline-inspection-store';
+import { syncRequestOperations } from '../utils/offline-sync-engine';
+import { axiosOfflineSyncTransport } from '../utils/offline-sync-transport';
 
 import { CreateRequestModal } from '../components/CreateRequestModal';
 import { ClassifyRiskModal } from '../components/ClassifyRiskModal';
@@ -44,6 +51,36 @@ function assertArrayResponse<T>(data: unknown): T[] {
     throw new Error(UNEXPECTED_API_RESPONSE_MESSAGE);
   }
   return data as T[];
+}
+
+function isNetworkOfflineError(error: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return true;
+  }
+  return isAxiosError(error) && !error.response;
+}
+
+function groupOfflineRecords(
+  records: DownloadedInspectionRecord[],
+): Record<number, DownloadedInspectionRecord> {
+  const mapped: Record<number, DownloadedInspectionRecord> = {};
+  for (const record of records) {
+    mapped[record.requestId] = record;
+  }
+  return mapped;
+}
+
+function groupOfflineOperations(
+  operations: PendingSyncOperation[],
+): Record<number, PendingSyncOperation[]> {
+  const mapped: Record<number, PendingSyncOperation[]> = {};
+  for (const op of operations) {
+    if (!mapped[op.requestId]) {
+      mapped[op.requestId] = [];
+    }
+    mapped[op.requestId].push(op);
+  }
+  return mapped;
 }
 
 function isValidApplicantProfile(data: unknown): data is ApplicantProfile {
@@ -96,14 +133,62 @@ export const Dashboard: React.FC = () => {
   const [selectedAssignRequest, setSelectedAssignRequest] = useState<ItseRequest | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
   const [generatingReportId, setGeneratingReportId] = useState<number | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+  const [offlineRecords, setOfflineRecords] = useState<Record<number, DownloadedInspectionRecord>>(
+    {},
+  );
+  const [offlineOpsByRequest, setOfflineOpsByRequest] = useState<
+    Record<number, PendingSyncOperation[]>
+  >({});
+  const [downloadingOfflineId, setDownloadingOfflineId] = useState<number | null>(null);
+  const [syncingRequestId, setSyncingRequestId] = useState<number | null>(null);
+  const syncInFlightRef = useRef<Set<number>>(new Set());
+  const selectedInspectionIdRef = useRef<number | null>(selectedInspectionResultId);
+  useEffect(() => {
+    selectedInspectionIdRef.current = selectedInspectionResultId;
+  }, [selectedInspectionResultId]);
 
-  const fetchRequests = async (notice?: string) => {
+  const refreshOfflineSnapshot = useCallback(async (userId: number) => {
+    const store = getBrowserOfflineStore();
+    const [visits, operations] = await Promise.all([
+      store.listDownloadedVisits(userId),
+      store.listOperationsByUser(userId),
+    ]);
+    setOfflineRecords(groupOfflineRecords(visits));
+    setOfflineOpsByRequest(groupOfflineOperations(operations));
+  }, []);
+
+  const fetchRequests = useCallback(async (notice?: string) => {
     if (notice) setActionNotice(notice);
     setRequestsError('');
     try {
       const response = await api.get<ItseRequest[]>('/itse');
       setRequests(assertArrayResponse<ItseRequest>(response.data));
+      setIsOnline(true);
+      if (user?.role === Role.INSPECTOR) {
+        const store = getBrowserOfflineStore();
+        await store.purgeExpiredDownloadedVisits();
+        await refreshOfflineSnapshot(user.id);
+      }
     } catch (err) {
+      if (user?.role === Role.INSPECTOR && isNetworkOfflineError(err)) {
+        setIsOnline(false);
+        const store = getBrowserOfflineStore();
+        const cached = await store.listDownloadedVisits(user.id);
+        await refreshOfflineSnapshot(user.id);
+        if (cached.length > 0) {
+          setRequests(cached.map((record) => record.request));
+          setRequestsError('');
+        } else {
+          setRequests([]);
+          setRequestsError(
+            'Sin conexión a internet y sin inspecciones descargadas localmente.',
+          );
+        }
+        return;
+      }
       console.error('Error al cargar solicitudes', err);
       setRequestsError(
         err instanceof Error && err.message === UNEXPECTED_API_RESPONSE_MESSAGE
@@ -113,7 +198,7 @@ export const Dashboard: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [refreshOfflineSnapshot, user]);
 
   const fetchDrafts = async () => {
     setDraftsError('');
@@ -169,6 +254,13 @@ export const Dashboard: React.FC = () => {
           const response = await api.get<ItseRequest[]>('/itse');
           const list = assertArrayResponse<ItseRequest>(response.data);
           if (active) setRequests(list);
+          if (user?.role === Role.INSPECTOR) {
+            const store = getBrowserOfflineStore();
+            await store.purgeExpiredDownloadedVisits();
+            if (active) {
+              await refreshOfflineSnapshot(user.id);
+            }
+          }
           if (user?.role === Role.ADMINISTRADO) {
             const draftResponse = await api.get<ItseRequest[]>('/itse/drafts');
             const draftList = assertArrayResponse<ItseRequest>(draftResponse.data);
@@ -177,6 +269,21 @@ export const Dashboard: React.FC = () => {
         }
       } catch (error) {
         if (!active) return;
+        if (user?.role === Role.INSPECTOR && isNetworkOfflineError(error)) {
+          setIsOnline(false);
+          const store = getBrowserOfflineStore();
+          const cached = await store.listDownloadedVisits(user.id);
+          if (active) {
+            await refreshOfflineSnapshot(user.id);
+            setRequests(cached.map((record) => record.request));
+            if (cached.length === 0) {
+              setRequestsError(
+                'Sin conexión a internet y sin inspecciones descargadas localmente.',
+              );
+            }
+          }
+          return;
+        }
         const contractError =
           error instanceof Error && error.message === UNEXPECTED_API_RESPONSE_MESSAGE
             ? UNEXPECTED_API_RESPONSE_MESSAGE
@@ -199,7 +306,113 @@ export const Dashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [user?.role]);
+  }, [refreshOfflineSnapshot, user?.id, user?.role]);
+
+  const handleDownloadOffline = async (requestId: number) => {
+    if (!user || user.role !== Role.INSPECTOR) return;
+    setDownloadingOfflineId(requestId);
+    setRequestsError('');
+    setActionNotice('');
+    try {
+      const { data } = await api.get<ItseRequest>(`/itse/${requestId}`);
+      await getBrowserOfflineStore().saveDownloadedVisit(data, user.id);
+      await refreshOfflineSnapshot(user.id);
+      setActionNotice(
+        `Inspección ${data.expedienteNumber ?? `#${requestId}`} descargada para uso sin conexión.`,
+      );
+    } catch (error) {
+      setRequestsError(errorMessage(error, 'No se pudo descargar la visita para trabajo offline.'));
+    } finally {
+      setDownloadingOfflineId(null);
+    }
+  };
+
+  const handleSyncOfflineRequest = useCallback(
+    async (requestId: number, options?: { silent?: boolean }) => {
+      if (!user || user.role !== Role.INSPECTOR) return;
+      if (syncInFlightRef.current.has(requestId)) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        if (!options?.silent) {
+          setRequestsError('Sin conexión a internet. Recupera conectividad para sincronizar.');
+        }
+        return;
+      }
+
+      syncInFlightRef.current.add(requestId);
+      setSyncingRequestId(requestId);
+      if (!options?.silent) {
+        setRequestsError('');
+        setActionNotice('');
+      }
+      try {
+        const summary = await syncRequestOperations({
+          requestId,
+          userId: user.id,
+          store: getBrowserOfflineStore(),
+          transport: axiosOfflineSyncTransport,
+          extractError: (err) => errorMessage(err, 'No se pudo sincronizar la operación local.'),
+        });
+        await refreshOfflineSnapshot(user.id);
+        await fetchRequests();
+
+        if (summary.conflictCount > 0) {
+          setRequestsError(
+            `Conflicto detectado en expediente #${requestId}: ${summary.conflictReasons[0] ?? 'Operación puesta en cuarentena.'}`,
+          );
+        } else if (summary.errorCount > 0) {
+          setRequestsError(
+            summary.errors[0] ?? `Error al sincronizar el expediente #${requestId}.`,
+          );
+        } else if (summary.appliedCount > 0) {
+          setActionNotice(
+            `Expediente #${requestId}: ${summary.appliedCount} ${summary.appliedCount === 1 ? 'operación sincronizada' : 'operaciones sincronizadas'} con el servidor.`,
+          );
+        }
+      } finally {
+        syncInFlightRef.current.delete(requestId);
+        setSyncingRequestId((current) => (current === requestId ? null : current));
+      }
+    },
+    [fetchRequests, refreshOfflineSnapshot, user],
+  );
+
+  useEffect(() => {
+    const handleOffline = () => {
+      setIsOnline(false);
+      if (user?.role === Role.INSPECTOR) {
+        void refreshOfflineSnapshot(user.id);
+      }
+    };
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      if (user?.role !== Role.INSPECTOR) return;
+      void (async () => {
+        const store = getBrowserOfflineStore();
+        const ops = await store.listOperationsByUser(user.id);
+        const pendingIds = Array.from(
+          new Set(
+            ops
+              .filter((op) => op.status === 'PENDIENTE' || op.status === 'ERROR')
+              .map((op) => op.requestId),
+          ),
+        );
+        for (const reqId of pendingIds) {
+          if (reqId === selectedInspectionIdRef.current) continue;
+          await handleSyncOfflineRequest(reqId, { silent: true });
+        }
+        await refreshOfflineSnapshot(user.id);
+        await fetchRequests();
+      })();
+    };
+
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+    return () => {
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [fetchRequests, handleSyncOfflineRequest, refreshOfflineSnapshot, user]);
 
   const fetchUsers = async () => {
     setLoadingUsers(true);
@@ -467,6 +680,15 @@ export const Dashboard: React.FC = () => {
               onBack={() => {
                 setSelectedInspectionResultId(null);
                 void fetchRequests();
+                if (user?.role === Role.INSPECTOR) {
+                  void refreshOfflineSnapshot(user.id);
+                }
+              }}
+              onSynced={() => {
+                void fetchRequests();
+                if (user?.role === Role.INSPECTOR) {
+                  void refreshOfflineSnapshot(user.id);
+                }
               }}
               onCompleted={() =>
                 fetchRequests('Inspección técnica (CAT-ITSE-POST-2018) finalizada correctamente.')
@@ -817,6 +1039,13 @@ export const Dashboard: React.FC = () => {
               loading={loading}
               error={requestsError}
               generatingReportId={generatingReportId}
+              isOnline={isOnline}
+              offlineRecords={offlineRecords}
+              offlineOpsByRequest={offlineOpsByRequest}
+              downloadingOfflineId={downloadingOfflineId}
+              syncingRequestId={syncingRequestId}
+              onDownloadOffline={(id) => void handleDownloadOffline(id)}
+              onSyncRequest={(id) => void handleSyncOfflineRequest(id)}
               onRetry={() => void fetchRequests()}
               onInspect={(id) => setSelectedInspectionResultId(id)}
               onVerifyLifting={(id) => setSelectedVerifyLiftingId(id)}

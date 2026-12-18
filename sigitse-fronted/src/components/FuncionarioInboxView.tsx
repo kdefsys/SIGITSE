@@ -381,7 +381,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                       </td>
                       <td>
                         <div className="ds-table-cell-stack">
-                          <StatusBadge status={req.status} />
+                          <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
+                    <StatusBadge status={req.status} />
+                    {(req.pendingSyncConflictsCount ?? 0) > 0 && (
+                      <span className="ds-lozenge ds-lozenge-danger">
+                        Conflicto de sincronización ({req.pendingSyncConflictsCount})
+                      </span>
+                    )}
+                  </div>
                           {req.status === RequestStatus.SUBSANACION_DOCUMENTAL && req.documentRequirement && (
                             <span
                               className="ds-table-meta"
@@ -488,6 +495,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                               Acta registrada · falta informe
                             </span>
                           ) : null}
+                          {(req.pendingSyncConflictsCount ?? 0) > 0 && (
+                            <span
+                              className="ds-lozenge ds-lozenge-danger"
+                              style={{ marginTop: '2px' }}
+                            >
+                              Conflicto de sincronización ({req.pendingSyncConflictsCount})
+                            </span>
+                          )}
                           {req.status === RequestStatus.APROBADO && req.certificate && (
                             <span
                               className="mono ds-table-meta"
@@ -536,7 +551,14 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                       {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
                     </p>
                   </div>
-                  <StatusBadge status={req.status} />
+                  <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
+                    <StatusBadge status={req.status} />
+                    {(req.pendingSyncConflictsCount ?? 0) > 0 && (
+                      <span className="ds-lozenge ds-lozenge-danger">
+                        Conflicto de sincronización ({req.pendingSyncConflictsCount})
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--ds-text-label)' }}>
