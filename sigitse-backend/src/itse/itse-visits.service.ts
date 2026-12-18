@@ -12,10 +12,17 @@ import {
   RequestStatus,
   Role,
   VisitStatus,
+  VisitSuspensionCause,
   VisitType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { ACADEMIC_WATERMARK } from './academic-notice';
+import { dateOnlyUtc, limaDate } from './business-calendar';
+import { buildSuspensionActaPdf } from './closing-documents';
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
+import { SuspendVisitDto } from './dto/suspend-visit.dto';
+import { validateInspectionCatalogDraft } from './inspection-catalog';
+import { asJsonField, buildRequestAccessWhere, findItseRequestDetail } from './itse-access.helper';
 import {
   assertStatusTransition,
   isAssignableStatus,
@@ -27,6 +34,11 @@ import {
   parseScheduledDate,
   validateVisitWindow,
 } from './visit-schedule';
+import {
+  assertCanScheduleContinuation,
+  evaluateVisitSuspension,
+  SUSPENSION_CAUSE_META,
+} from './visit-suspension';
 
 const ACTIVE_VISIT_STATUSES = [VisitStatus.PROGRAMADA, VisitStatus.INICIADA];
 
@@ -196,6 +208,13 @@ export class ItseVisitsService {
 
     const notes = dto.notes?.trim() || null;
     let previousActiveVisit: { id: number } | null = null;
+    let latestSuspendedVisit: {
+      id: number;
+      suspensionCause: VisitSuspensionCause | null;
+      suspensionRequiresClosure: boolean;
+      suspendedAt: Date | null;
+      suggestedResumeDate: Date | null;
+    } | null = null;
 
     if (scheduleWindow) {
       previousActiveVisit = await this.prisma.inspectionVisit.findFirst({
@@ -207,7 +226,31 @@ export class ItseVisitsService {
         select: { id: true },
       });
 
-      if ((isRescheduling || previousActiveVisit !== null) && !notes) {
+      if (!previousActiveVisit && (isRescheduling || isSchedulingLiftingVisit)) {
+        latestSuspendedVisit = await this.prisma.inspectionVisit.findFirst({
+          where: {
+            itseRequestId,
+            status: VisitStatus.SUSPENDIDA,
+          },
+          orderBy: [{ suspendedAt: 'desc' }, { id: 'desc' }],
+          select: {
+            id: true,
+            suspensionCause: true,
+            suspensionRequiresClosure: true,
+            suspendedAt: true,
+            suggestedResumeDate: true,
+          },
+        });
+        if (latestSuspendedVisit) {
+          assertCanScheduleContinuation({
+            latestSuspendedVisit,
+            scheduledDate: scheduleWindow.scheduledDate,
+            notes,
+          });
+        }
+      }
+
+      if ((isRescheduling || previousActiveVisit !== null) && !notes && !latestSuspendedVisit) {
         throw new BadRequestException(
           'Indica el motivo de la reprogramación o reasignación de visita.',
         );
@@ -247,10 +290,12 @@ export class ItseVisitsService {
 
     const visitType = isSchedulingLiftingVisit
       ? VisitType.VERIFICACION_LEVANTAMIENTO
-      : (dto.visitType ??
-        (currentRequest.status === RequestStatus.OBSERVADO
-          ? VisitType.VERIFICACION_LEVANTAMIENTO
-          : VisitType.INICIAL));
+      : latestSuspendedVisit
+        ? (dto.visitType ?? VisitType.CONTINUACION)
+        : (dto.visitType ??
+          (currentRequest.status === RequestStatus.OBSERVADO
+            ? VisitType.VERIFICACION_LEVANTAMIENTO
+            : VisitType.INICIAL));
 
     const preserveInspectionContext = isRescheduling || isSchedulingLiftingVisit;
 
@@ -297,8 +342,12 @@ export class ItseVisitsService {
               currentRequest.establishmentAddress ??
               'Dirección registrada en el expediente',
             notes,
+            ...(latestSuspendedVisit && notes
+              ? { resumptionCommunication: notes }
+              : {}),
             originVisitId:
               previousActiveVisit?.id ??
+              latestSuspendedVisit?.id ??
               (isSchedulingLiftingVisit
                 ? (currentRequest.observationLifting?.originVisitId ?? null)
                 : null),
@@ -316,16 +365,20 @@ export class ItseVisitsService {
 
       const historyAction = !scheduleWindow
         ? HISTORY_ACTION.INSPECTOR_ASSIGNED
-        : previousActiveVisit || isRescheduling
-          ? HISTORY_ACTION.VISIT_RESCHEDULED
-          : HISTORY_ACTION.VISIT_SCHEDULED;
+        : latestSuspendedVisit
+          ? HISTORY_ACTION.VISIT_CONTINUATION_SCHEDULED
+          : previousActiveVisit || isRescheduling
+            ? HISTORY_ACTION.VISIT_RESCHEDULED
+            : HISTORY_ACTION.VISIT_SCHEDULED;
 
       const dateLabel = dto.scheduledDate?.trim();
       const description = !scheduleWindow
         ? `Inspector ${inspector.name} asignado a la solicitud.`
-        : previousActiveVisit || isRescheduling
-          ? `Visita reprogramada (${VISIT_TYPE_LABELS[visitType]}) con ${inspector.name} para el ${dateLabel} de ${scheduleWindow.startTime} a ${scheduleWindow.endTime}. Motivo: ${notes}.`
-          : `Visita programada (${VISIT_TYPE_LABELS[visitType]}) con ${inspector.name} para el ${dateLabel} de ${scheduleWindow.startTime} a ${scheduleWindow.endTime}.${notes ? ` Nota: ${notes}.` : ''}`;
+        : latestSuspendedVisit
+          ? `Visita de continuación programada (${VISIT_TYPE_LABELS[visitType]}) con ${inspector.name} para el ${dateLabel} de ${scheduleWindow.startTime} a ${scheduleWindow.endTime}.${notes ? ` Comunicación: ${notes}` : ''}`
+          : previousActiveVisit || isRescheduling
+            ? `Visita reprogramada (${VISIT_TYPE_LABELS[visitType]}) con ${inspector.name} para el ${dateLabel} de ${scheduleWindow.startTime} a ${scheduleWindow.endTime}. Motivo: ${notes}.`
+            : `Visita programada (${VISIT_TYPE_LABELS[visitType]}) con ${inspector.name} para el ${dateLabel} de ${scheduleWindow.startTime} a ${scheduleWindow.endTime}.${notes ? ` Nota: ${notes}.` : ''}`;
 
       await this.requestStatusSubject.notify({
         transaction,
@@ -339,5 +392,230 @@ export class ItseVisitsService {
 
       return request;
     });
+  }
+
+  async suspendVisit(
+    requestId: number,
+    visitId: number,
+    dto: SuspendVisitDto,
+    userId: number,
+    role: Role,
+  ) {
+    if (role !== Role.INSPECTOR) {
+      throw new ForbiddenException(
+        'Solo el inspector asignado puede suspender una visita en curso.',
+      );
+    }
+
+    const request = await this.prisma.itseRequest.findFirst({
+      where: buildRequestAccessWhere(requestId, userId, role),
+      select: {
+        id: true,
+        status: true,
+        expedienteNumber: true,
+        inspectorId: true,
+        inspectionRespondedAt: true,
+        observationLifting: { select: { verificationMode: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+
+    const isInitialFlow =
+      request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt;
+    const isPresencialVerificationFlow =
+      request.status === RequestStatus.EN_VERIFICACION &&
+      request.observationLifting?.verificationMode ===
+        LiftingVerificationMode.PRESENCIAL;
+    if (!isInitialFlow && !isPresencialVerificationFlow) {
+      throw new ConflictException(
+        'La solicitud no tiene una etapa de diligencia suspendible en este momento.',
+      );
+    }
+
+    const visit = await this.prisma.inspectionVisit.findFirst({
+      where: { id: visitId, itseRequestId: requestId },
+      select: {
+        id: true,
+        inspectorId: true,
+        status: true,
+      },
+    });
+    if (!visit) {
+      throw new NotFoundException('Visita de inspección no encontrada.');
+    }
+    if (visit.inspectorId !== userId) {
+      throw new ForbiddenException(
+        'Solo el inspector responsable de la visita puede suspenderla.',
+      );
+    }
+    if (
+      visit.status !== VisitStatus.PROGRAMADA &&
+      visit.status !== VisitStatus.INICIADA
+    ) {
+      throw new ConflictException(
+        'Solo puede suspenderse una visita programada o iniciada.',
+      );
+    }
+
+    const validatedCatalog =
+      dto.catalogInspection !== undefined
+        ? validateInspectionCatalogDraft(dto.catalogInspection)
+        : undefined;
+
+    const priorSuspendedVisits = await this.prisma.inspectionVisit.findMany({
+      where: {
+        itseRequestId: requestId,
+        status: VisitStatus.SUSPENDIDA,
+        id: { not: visitId },
+      },
+      select: { suspensionCause: true },
+    });
+
+    const suspendedAt = new Date();
+    const startLima = new Date(`${limaDate(suspendedAt)}T00:00:00.000Z`);
+    const holidayEnd = new Date(startLima);
+    holidayEnd.setUTCDate(holidayEnd.getUTCDate() + 20);
+    const holidays = await this.prisma.businessHoliday.findMany({
+      where: {
+        scope: 'LIMA',
+        date: { gte: dateOnlyUtc(startLima), lte: dateOnlyUtc(holidayEnd) },
+      },
+      select: { date: true },
+    });
+    const holidayDates = new Set(
+      holidays.map(({ date }) => date.toISOString().slice(0, 10)),
+    );
+
+    const requestRef = request.expedienteNumber ?? `EXP-${requestId}`;
+    const evaluated = evaluateVisitSuspension({
+      cause: dto.cause,
+      detail: dto.detail,
+      priorSuspendedVisits,
+      suspendedAt,
+      holidayDates,
+      requestRef,
+      visitId,
+    });
+
+    const causeMeta = SUSPENSION_CAUSE_META[dto.cause];
+
+    await this.prisma.$transaction(async (transaction) => {
+      if (validatedCatalog !== undefined) {
+        await transaction.itseRequest.update({
+          where: { id: requestId },
+          data: { inspectionCatalogDraft: asJsonField(validatedCatalog) },
+        });
+      }
+
+      await transaction.inspectionVisit.update({
+        where: { id: visitId },
+        data: {
+          status: VisitStatus.SUSPENDIDA,
+          suspensionCause: dto.cause,
+          suspensionDetail: evaluated.detail,
+          suspensionActaNumber: evaluated.actaNumber,
+          suspendedAt,
+          suspendedById: userId,
+          suggestedResumeDate: evaluated.suggestedResumeDate,
+          suspensionRequiresClosure: evaluated.requiresClosure,
+        },
+      });
+
+      const suffix = evaluated.requiresClosure
+        ? 'Reincidencia registrada: corresponde finalización y denegatoria motivada (Art. 12).'
+        : evaluated.suggestedResumeDate
+          ? `Continuación sugerida hasta el ${evaluated.suggestedResumeDate.toISOString().slice(0, 10)} (2 días hábiles).`
+          : 'Reprogramación al cese del evento con comunicación de reanudación.';
+
+      await this.requestStatusSubject.notify({
+        transaction,
+        requestId,
+        actorId: userId,
+        action: HISTORY_ACTION.VISIT_SUSPENDED,
+        description: `Visita #${visitId} suspendida (${evaluated.actaNumber}) por ${causeMeta.label}: ${evaluated.detail}. ${suffix}`,
+      });
+    });
+
+    return findItseRequestDetail(this.prisma, requestId, userId, role);
+  }
+
+  async getSuspensionActaForDownload(
+    requestId: number,
+    visitId: number,
+    userId: number,
+    role: Role,
+  ) {
+    const request = await this.prisma.itseRequest.findFirst({
+      where: buildRequestAccessWhere(requestId, userId, role),
+      select: {
+        id: true,
+        expedienteNumber: true,
+        establishmentBusinessName: true,
+        establishmentAddress: true,
+        establishmentDistrict: true,
+        inspectionCatalogDraft: true,
+        _count: { select: { inspectionPhotos: true } },
+      },
+    });
+    if (!request) {
+      throw new NotFoundException('Solicitud no encontrada.');
+    }
+
+    const visit = await this.prisma.inspectionVisit.findFirst({
+      where: { id: visitId, itseRequestId: requestId },
+      include: {
+        inspector: { select: { name: true } },
+      },
+    });
+    if (!visit) {
+      throw new NotFoundException('Visita no encontrada.');
+    }
+    if (visit.status !== VisitStatus.SUSPENDIDA || !visit.suspensionCause) {
+      throw new BadRequestException(
+        'La visita indicada no tiene un acta de suspensión emitida.',
+      );
+    }
+
+    const catalogDraft = request.inspectionCatalogDraft as
+      | { items?: unknown[] }
+      | null;
+    const savedAnswersCount = Array.isArray(catalogDraft?.items)
+      ? catalogDraft.items.length
+      : 0;
+    const actaNumber =
+      visit.suspensionActaNumber ??
+      `ACTA-SUSP-${request.expedienteNumber ?? `EXP-${requestId}`}-V${visit.id}`;
+
+    const pdfBytes = await buildSuspensionActaPdf({
+      actaNumber,
+      expedienteNumber: request.expedienteNumber ?? `Solicitud #${request.id}`,
+      establishmentBusinessName:
+        request.establishmentBusinessName ?? 'Establecimiento registrado',
+      establishmentAddress:
+        request.establishmentAddress ?? visit.address,
+      establishmentDistrict: request.establishmentDistrict ?? 'San Miguel',
+      visitId: visit.id,
+      visitTypeLabel: VISIT_TYPE_LABELS[visit.visitType],
+      scheduledDateIso: visit.scheduledDate.toISOString().slice(0, 10),
+      timeWindow: `${visit.startTime}-${visit.endTime}`,
+      inspectorName: visit.inspector.name,
+      cause: visit.suspensionCause,
+      detail: visit.suspensionDetail ?? 'Sin detalle registrado.',
+      suspendedAtIso: (visit.suspendedAt ?? new Date()).toISOString(),
+      suggestedResumeDateIso: visit.suggestedResumeDate
+        ? visit.suggestedResumeDate.toISOString().slice(0, 10)
+        : null,
+      requiresClosure: visit.suspensionRequiresClosure,
+      savedAnswersCount,
+      savedPhotosCount: request._count.inspectionPhotos,
+      academicNotice: ACADEMIC_WATERMARK,
+    });
+
+    return {
+      filename: `${actaNumber}.pdf`,
+      buffer: Buffer.from(pdfBytes),
+    };
   }
 }

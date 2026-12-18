@@ -1,7 +1,14 @@
-import { ConclusionRoute, InspectionResult, RequestStatus, RiskLevel } from '@prisma/client';
+import {
+  ConclusionRoute,
+  InspectionResult,
+  RequestStatus,
+  RiskLevel,
+  VisitSuspensionCause,
+} from '@prisma/client';
 import {
   buildCertificateSnapshot,
   buildConclusionSnapshot,
+  buildSuspensionActaPdf,
   buildTechnicalReportSnapshot,
   computeSnapshotHash,
   generateCertificateVerificationCode,
@@ -136,5 +143,26 @@ describe('closing-documents (HU-027, HU-028)', () => {
     });
     const certPdf = await renderCertificatePdf(certSnap);
     expect(Buffer.from(certPdf).subarray(0, 5).toString('utf8')).toBe('%PDF-');
+
+    const suspPdf = await buildSuspensionActaPdf({
+      actaNumber: 'ACTA-SUSP-EXP-2026-000010-V1',
+      expedienteNumber: 'EXP-2026-000010',
+      establishmentBusinessName: 'Bodega San Miguel SAC',
+      establishmentAddress: 'Av. La Marina 500',
+      establishmentDistrict: 'San Miguel',
+      visitId: 1,
+      visitTypeLabel: 'Visita inicial',
+      scheduledDateIso: '2026-12-17',
+      timeWindow: '09:00-10:30',
+      inspectorName: 'Inspector de prueba',
+      cause: VisitSuspensionCause.COMPLEJIDAD_ESTABLECIMIENTO,
+      detail: 'El establecimiento cuenta con depósitos anexos que requieren jornada de continuación.',
+      suspendedAtIso: '2026-12-17T15:00:00.000Z',
+      suggestedResumeDateIso: '2026-12-21',
+      requiresClosure: false,
+      savedAnswersCount: 15,
+      savedPhotosCount: 2,
+    });
+    expect(Buffer.from(suspPdf).subarray(0, 5).toString('utf8')).toBe('%PDF-');
   });
 });

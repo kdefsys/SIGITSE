@@ -89,6 +89,13 @@ enum VisitStatus {
   CANCELADA
 }
 
+enum VisitSuspensionCause {
+  AUSENCIA_ADMINISTRADO
+  COMPLEJIDAD_ESTABLECIMIENTO
+  IMPEDIMENTO_VERIFICACION
+  CASO_FORTUITO_FUERZA_MAYOR
+}
+
 enum ItseProcedureCode {
   SIG_ITSE_B
   SIG_ITSE_M
@@ -134,6 +141,7 @@ enum ConclusionRoute {
   ORDINARIO_DESFAVORABLE
   CIERRE_DOCUMENTAL
   CIERRE_RIESGO_FUERA_ALCANCE
+  CIERRE_ANTICIPADO_CAMPO
 }
 
 model User {
@@ -161,6 +169,7 @@ model User {
   resolvedDocObservations  DocumentObservation[] @relation("DocumentObservationResolver")
   inspectorVisits          InspectionVisit[]     @relation("VisitInspector")
   scheduledVisits          InspectionVisit[]     @relation("VisitScheduler")
+  suspendedVisits          InspectionVisit[]     @relation("VisitSuspender")
   inspectionPhotos         InspectionPhoto[]     @relation("InspectionPhotoAuthor")
   generatedTechnicalReports TechnicalReport[]    @relation("TechnicalReportAuthor")
   issuedConclusionDocuments ConclusionDocument[] @relation("ConclusionIssuer")
@@ -364,9 +373,18 @@ model InspectionVisit {
   originVisitId Int?
   originVisit   InspectionVisit?  @relation("VisitLineage", fields: [originVisitId], references: [id], onDelete: SetNull)
   followUpVisits InspectionVisit[] @relation("VisitLineage")
-  scheduledById Int?
-  scheduledBy   User?             @relation("VisitScheduler", fields: [scheduledById], references: [id], onDelete: SetNull)
-  photos        InspectionPhoto[]
+  scheduledById             Int?
+  scheduledBy               User?                 @relation("VisitScheduler", fields: [scheduledById], references: [id], onDelete: SetNull)
+  suspensionCause           VisitSuspensionCause?
+  suspensionDetail          String?
+  suspensionActaNumber      String?               @db.VarChar(64)
+  suspendedAt               DateTime?
+  suspendedById             Int?
+  suspendedBy               User?                 @relation("VisitSuspender", fields: [suspendedById], references: [id], onDelete: SetNull)
+  suggestedResumeDate       DateTime?             @db.Date
+  suspensionRequiresClosure Boolean               @default(false)
+  resumptionCommunication   String?
+  photos                    InspectionPhoto[]
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 

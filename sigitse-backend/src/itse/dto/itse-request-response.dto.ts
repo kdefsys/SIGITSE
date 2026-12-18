@@ -15,6 +15,7 @@ import {
   Prisma,
   RiskLevel,
   VisitStatus,
+  VisitSuspensionCause,
   VisitType,
 } from '@prisma/client';
 import {
@@ -153,9 +154,17 @@ export const itseRequestResponseInclude = {
       notes: true,
       cancelReason: true,
       originVisitId: true,
+      suspensionCause: true,
+      suspensionDetail: true,
+      suspensionActaNumber: true,
+      suspendedAt: true,
+      suggestedResumeDate: true,
+      suspensionRequiresClosure: true,
+      resumptionCommunication: true,
       createdAt: true,
       inspector: { select: { id: true, name: true, email: true } },
       scheduledBy: { select: { id: true, name: true, email: true } },
+      suspendedBy: { select: { id: true, name: true, email: true } },
     },
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
   },
@@ -319,9 +328,17 @@ export interface InspectionVisitDto {
   notes: string | null;
   cancelReason: string | null;
   originVisitId: number | null;
+  suspensionCause: VisitSuspensionCause | null;
+  suspensionDetail: string | null;
+  suspensionActaNumber: string | null;
+  suspendedAt: Date | null;
+  suggestedResumeDate: Date | null;
+  suspensionRequiresClosure: boolean;
+  resumptionCommunication: string | null;
   createdAt: Date;
   inspector: ItseRequestPersonDto;
   scheduledBy: ItseRequestPersonDto | null;
+  suspendedBy: ItseRequestPersonDto | null;
 }
 
 export interface InspectionPhotoDto {

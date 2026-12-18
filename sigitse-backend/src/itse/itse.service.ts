@@ -33,6 +33,7 @@ import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
+import { SuspendVisitDto } from './dto/suspend-visit.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import {
   asJsonField,
@@ -775,6 +776,30 @@ export class ItseService {
     role: Role,
   ) {
     return this.visitsService.listInspectorSchedule(inspectorId, date, role);
+  }
+
+  suspendVisit(
+    requestId: number,
+    visitId: number,
+    dto: SuspendVisitDto,
+    userId: number,
+    role: Role,
+  ) {
+    return this.visitsService.suspendVisit(requestId, visitId, dto, userId, role);
+  }
+
+  getSuspensionActaForDownload(
+    requestId: number,
+    visitId: number,
+    userId: number,
+    role: Role,
+  ) {
+    return this.visitsService.getSuspensionActaForDownload(
+      requestId,
+      visitId,
+      userId,
+      role,
+    );
   }
 
   findDocumentForDownload(

@@ -12,6 +12,7 @@ import {
   RequestStatus,
   Role,
   VisitStatus,
+  VisitSuspensionCause,
   VisitType,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -44,9 +45,13 @@ describe('ItseVisitsService (HU-018)', () => {
     },
     itseRequest: {
       findUnique: jest.fn<() => Promise<unknown>>(),
+      findFirst: jest.fn<() => Promise<unknown>>(),
     },
     inspectionVisit: {
       findFirst: jest.fn<() => Promise<unknown>>(),
+      findMany: jest.fn<() => Promise<unknown>>(),
+    },
+    businessHoliday: {
       findMany: jest.fn<() => Promise<unknown>>(),
     },
     $transaction: jest.fn(
@@ -416,6 +421,208 @@ describe('ItseVisitsService (HU-018)', () => {
     expect(transactionMock.observationLifting.update).toHaveBeenCalledWith({
       where: { id: 77 },
       data: { verificationVisitId: 55 },
+    });
+  });
+
+  it('suspends an active visit recording Art. 12 metadata, preserving dueAt/draft, and detects repeat absence', async () => {
+    prismaMock.itseRequest.findFirst
+      .mockResolvedValueOnce({
+        id: 21,
+        status: RequestStatus.EN_REVISION,
+        expedienteNumber: 'EXP-2026-000021',
+        inspectorId: 9,
+        inspectionRespondedAt: null,
+        observationLifting: null,
+      })
+      .mockResolvedValueOnce({
+        id: 21,
+        title: 'Bodega',
+        description: '',
+        status: RequestStatus.EN_REVISION,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        startedAt: new Date(),
+        dueAt: new Date('2026-12-30T00:00:00.000Z'),
+        expedienteNumber: 'EXP-2026-000021',
+        submittedAt: new Date(),
+        applicationCase: null,
+        establishmentFunctions: [],
+        applicantName: null,
+        applicantCondition: null,
+        applicantAddress: null,
+        applicantDocumentType: null,
+        applicantDocumentNumber: null,
+        applicantEmail: null,
+        applicantPhone: null,
+        applicantPhoneCountry: null,
+        establishmentBusinessName: null,
+        establishmentRuc: null,
+        establishmentAddress: null,
+        establishmentReference: null,
+        establishmentLocality: null,
+        establishmentDistrict: null,
+        establishmentActivity: null,
+        establishmentOpeningHours: null,
+        establishmentArea: null,
+        establishmentFloorCount: null,
+        establishmentOperatingFloors: null,
+        establishmentRiskDeclaration: null,
+        procedureCode: null,
+        riskLevel: null,
+        riskCriterion: null,
+        riskClassifiedAt: null,
+        riskClassifiedBy: null,
+        inspectionResult: null,
+        inspectionObservation: null,
+        inspectionRespondedAt: null,
+        inspectionChecklist: null,
+        inspectionCatalogDraft: null,
+        reviewObservation: null,
+        reviewCategories: [],
+        subsanationNote: null,
+        subsanationSubmittedAt: null,
+        documentRequirement: null,
+        observationLifting: null,
+        visits: [],
+        inspectionPhotos: [],
+        technicalReports: [],
+        conclusionDocument: null,
+        certificate: null,
+        inspectorId: 9,
+        user: { id: 5, name: 'Admin', email: 'a@example.com' },
+        inspector: { id: 9, name: 'Inspector Uno', email: 'i@example.com' },
+        payments: [],
+        documents: [],
+        history: [],
+      });
+
+    prismaMock.inspectionVisit.findFirst.mockResolvedValueOnce({
+      id: 60,
+      inspectorId: 9,
+      status: VisitStatus.INICIADA,
+    });
+    prismaMock.inspectionVisit.findMany.mockResolvedValueOnce([
+      { suspensionCause: VisitSuspensionCause.AUSENCIA_ADMINISTRADO },
+    ]);
+    prismaMock.businessHoliday.findMany.mockResolvedValueOnce([]);
+    transactionMock.inspectionVisit.update.mockResolvedValueOnce({ id: 60 });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.suspendVisit(
+      21,
+      60,
+      {
+        cause: VisitSuspensionCause.AUSENCIA_ADMINISTRADO,
+        detail: 'Segunda ausencia consecutiva del administrado en el establecimiento.',
+      },
+      9,
+      Role.INSPECTOR,
+    );
+
+    expect(transactionMock.inspectionVisit.update).toHaveBeenCalledWith({
+      where: { id: 60 },
+      data: expect.objectContaining({
+        status: VisitStatus.SUSPENDIDA,
+        suspensionCause: VisitSuspensionCause.AUSENCIA_ADMINISTRADO,
+        suspensionActaNumber: 'ACTA-SUSP-EXP-2026-000021-V60',
+        suspendedById: 9,
+        suspensionRequiresClosure: true,
+        suggestedResumeDate: null,
+      }),
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        action: 'VISITA_SUSPENDIDA',
+      }),
+    });
+  });
+
+  it('schedules CONTINUACION visit preserving inspection context and blocks continuation after repeat absence', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 9,
+      name: 'Inspector Uno',
+      role: Role.INSPECTOR,
+    });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      status: RequestStatus.EN_REVISION,
+      inspectorId: 9,
+      inspectionRespondedAt: null,
+      establishmentAddress: 'Av. La Marina 400',
+    });
+    prismaMock.inspectionVisit.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 61,
+        suspensionCause: VisitSuspensionCause.AUSENCIA_ADMINISTRADO,
+        suspensionRequiresClosure: true,
+        suspendedAt: new Date('2026-12-22T15:00:00.000Z'),
+        suggestedResumeDate: null,
+      });
+
+    await expect(
+      service.assignAndSchedule(
+        21,
+        {
+          inspectorId: 9,
+          scheduledDate: '2026-12-23',
+          startTime: '09:00',
+          endTime: '10:30',
+        },
+        Role.FUNCIONARIO,
+        2,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    // Continuation after COMPLEJIDAD_ESTABLECIMIENTO links originVisitId and preserves draft
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 9,
+      name: 'Inspector Uno',
+      role: Role.INSPECTOR,
+    });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      status: RequestStatus.EN_REVISION,
+      inspectorId: 9,
+      inspectionRespondedAt: null,
+      establishmentAddress: 'Av. La Marina 400',
+    });
+    prismaMock.inspectionVisit.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 62,
+        suspensionCause: VisitSuspensionCause.COMPLEJIDAD_ESTABLECIMIENTO,
+        suspensionRequiresClosure: false,
+        suspendedAt: new Date('2026-12-22T15:00:00.000Z'),
+        suggestedResumeDate: new Date('2026-12-24T00:00:00.000Z'),
+      });
+    prismaMock.inspectionVisit.findMany.mockResolvedValueOnce([]);
+    transactionMock.itseRequest.update.mockResolvedValueOnce({ id: 21 });
+    transactionMock.inspectionVisit.create.mockResolvedValueOnce({ id: 63 });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.assignAndSchedule(
+      21,
+      {
+        inspectorId: 9,
+        scheduledDate: '2026-12-24',
+        startTime: '09:00',
+        endTime: '10:30',
+        notes: 'Continuación acordada en sector almacén.',
+      },
+      Role.FUNCIONARIO,
+      2,
+    );
+
+    expect(transactionMock.inspectionVisit.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        visitType: VisitType.CONTINUACION,
+        originVisitId: 62,
+        resumptionCommunication: 'Continuación acordada en sector almacén.',
+      }),
+    });
+    expect(transactionMock.itseRequestHistory.create).toHaveBeenLastCalledWith({
+      data: expect.objectContaining({
+        action: 'VISITA_CONTINUACION_PROGRAMADA',
+      }),
     });
   });
 });
