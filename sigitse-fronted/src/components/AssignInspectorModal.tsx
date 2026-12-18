@@ -81,9 +81,13 @@ export const AssignInspectorModal: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [inspectors, setInspectors] = useState<InspectorOption[]>([]);
-  const [loadingInspectors, setLoadingInspectors] = useState(false);
+  const [loadingInspectors, setLoadingInspectors] = useState(() => Boolean(isOpen));
+  const [inspectorsLoaded, setInspectorsLoaded] = useState(false);
   const [scheduleSlots, setScheduleSlots] = useState<InspectorScheduleSlot[]>([]);
-  const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [loadingSchedule, setLoadingSchedule] = useState(() =>
+    Boolean(isOpen && request?.inspectorId),
+  );
+  const [loadedScheduleKey, setLoadedScheduleKey] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -95,6 +99,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
         const response = await api.get<InspectorOption[]>('/itse/inspectors');
         if (!active) return;
         setInspectors(response.data);
+        setInspectorsLoaded(true);
         if (!request?.inspectorId && response.data.length > 0) {
           setInspectorId(String(response.data[0].id));
         }
@@ -110,8 +115,11 @@ export const AssignInspectorModal: React.FC<Props> = ({
     };
   }, [isOpen, request?.inspectorId]);
 
+  const activeScheduleKey =
+    isOpen && inspectorId && scheduledDate ? `${inspectorId}:${scheduledDate}` : '';
+
   useEffect(() => {
-    if (!isOpen || !inspectorId || !scheduledDate) {
+    if (!activeScheduleKey) {
       return;
     }
     let active = true;
@@ -122,9 +130,15 @@ export const AssignInspectorModal: React.FC<Props> = ({
           `/itse/inspectors/${inspectorId}/schedule`,
           { params: { date: scheduledDate } },
         );
-        if (active) setScheduleSlots(response.data);
+        if (active) {
+          setScheduleSlots(response.data);
+          setLoadedScheduleKey(activeScheduleKey);
+        }
       } catch {
-        if (active) setScheduleSlots([]);
+        if (active) {
+          setScheduleSlots([]);
+          setLoadedScheduleKey(activeScheduleKey);
+        }
       } finally {
         if (active) setLoadingSchedule(false);
       }
@@ -133,7 +147,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
     return () => {
       active = false;
     };
-  }, [isOpen, inspectorId, scheduledDate]);
+  }, [activeScheduleKey, inspectorId, scheduledDate]);
 
   if (!isOpen || !request) return null;
 
@@ -311,7 +325,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
           {!loadingInspectors && inspectors.length > 0 && !request.inspectorId && (
             <span className="ds-helper">Preseleccionado el inspector con menor carga activa.</span>
           )}
-          {!loadingInspectors && inspectors.length === 0 && (
+          {!loadingInspectors && inspectorsLoaded && !error && inspectors.length === 0 && (
             <span className="ds-error-text">No hay inspectores registrados en el sistema.</span>
           )}
         </div>
@@ -403,7 +417,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
           <strong style={{ display: 'block', marginBottom: '4px', color: 'var(--ds-text)' }}>
             Agenda del inspector para {scheduledDate ? formatShortDate(scheduledDate) : 'la fecha elegida'}
           </strong>
-          {loadingSchedule ? (
+          {loadingSchedule || (Boolean(activeScheduleKey) && loadedScheduleKey !== activeScheduleKey) ? (
             <span style={{ color: 'var(--ds-text-subtlest)' }}>Consultando agenda...</span>
           ) : otherSlots.length === 0 ? (
             <span style={{ color: 'var(--ds-text-success)' }}>

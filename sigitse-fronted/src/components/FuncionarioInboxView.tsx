@@ -267,8 +267,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
 
   if (loading) {
     return (
-      <div className="ds-table-container">
-        {toolbar}
+      <div className="ds-panel" role="status" aria-live="polite">
         <div className="ds-panel-body">
           <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando bandeja de expedientes...</p>
         </div>

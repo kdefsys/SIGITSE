@@ -107,15 +107,17 @@ export const Dashboard: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [requests, setRequests] = useState<ItseRequest[]>([]);
   const [drafts, setDrafts] = useState<ItseRequest[]>([]);
+  const [loadingDrafts, setLoadingDrafts] = useState(() => user?.role === Role.ADMINISTRADO);
   const [draftsError, setDraftsError] = useState('');
   const [requestsError, setRequestsError] = useState('');
   const [actionNotice, setActionNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<AdminUser[]>([]);
-  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [loadingUsers, setLoadingUsers] = useState(() => user?.role === Role.ADMIN);
   const [usersError, setUsersError] = useState('');
   const [usersNotice, setUsersNotice] = useState('');
   const [profile, setProfile] = useState<ApplicantProfile | null>(null);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [profileError, setProfileError] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState<number | null>(null);
 
@@ -160,9 +162,11 @@ export const Dashboard: React.FC = () => {
     setOfflineOpsByRequest(groupOfflineOperations(operations));
   }, []);
 
-  const fetchRequests = useCallback(async (notice?: string) => {
-    if (notice) setActionNotice(notice);
-    setRequestsError('');
+  const fetchRequests = useCallback(
+    async (notice?: string, options?: { showLoading?: boolean }) => {
+      if (notice) setActionNotice(notice);
+      if (options?.showLoading) setLoading(true);
+      setRequestsError('');
     try {
       const response = await api.get<ItseRequest[]>('/itse');
       setRequests(assertArrayResponse<ItseRequest>(response.data));
@@ -224,7 +228,11 @@ export const Dashboard: React.FC = () => {
     await Promise.all([fetchRequests(), fetchDrafts()]);
   };
 
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async (options?: { showLoading?: boolean }) => {
+    if (options?.showLoading) {
+      setLoadingProfile(true);
+    }
+    setProfileError('');
     try {
       const response = await api.get<ApplicantProfile>('/users/me');
       if (!isValidApplicantProfile(response.data)) {
@@ -238,18 +246,41 @@ export const Dashboard: React.FC = () => {
           ? UNEXPECTED_API_RESPONSE_MESSAGE
           : 'No se pudo cargar el perfil.',
       );
+    } finally {
+      setLoadingProfile(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     let active = true;
     const loadRequests = async () => {
-      void fetchProfile();
+      setLoading(true);
+      setRequestsError('');
+      setDraftsError('');
+      setUsersError('');
+      if (user?.role === Role.ADMIN) {
+        setLoadingUsers(true);
+      }
+      if (user?.role === Role.ADMINISTRADO) {
+        setLoadingDrafts(true);
+      }
+      const profilePromise = fetchProfile({ showLoading: true });
       try {
         if (user?.role === Role.ADMIN) {
           const response = await api.get<AdminUser[]>('/admin/users');
           const list = assertArrayResponse<AdminUser>(response.data);
           if (active) setUsers(list);
+        } else if (user?.role === Role.ADMINISTRADO) {
+          const [reqResponse, draftResponse] = await Promise.all([
+            api.get<ItseRequest[]>('/itse'),
+            api.get<ItseRequest[]>('/itse/drafts'),
+          ]);
+          const list = assertArrayResponse<ItseRequest>(reqResponse.data);
+          const draftList = assertArrayResponse<ItseRequest>(draftResponse.data);
+          if (active) {
+            setRequests(list);
+            setDrafts(draftList);
+          }
         } else {
           const response = await api.get<ItseRequest[]>('/itse');
           const list = assertArrayResponse<ItseRequest>(response.data);
@@ -261,12 +292,8 @@ export const Dashboard: React.FC = () => {
               await refreshOfflineSnapshot(user.id);
             }
           }
-          if (user?.role === Role.ADMINISTRADO) {
-            const draftResponse = await api.get<ItseRequest[]>('/itse/drafts');
-            const draftList = assertArrayResponse<ItseRequest>(draftResponse.data);
-            if (active) setDrafts(draftList);
-          }
         }
+        await profilePromise;
       } catch (error) {
         if (!active) return;
         if (user?.role === Role.INSPECTOR && isNetworkOfflineError(error)) {
@@ -298,7 +325,11 @@ export const Dashboard: React.FC = () => {
         }
         console.error('Error al cargar datos iniciales', error);
       } finally {
-        if (active) setLoading(false);
+        if (active) {
+          setLoading(false);
+          setLoadingUsers(false);
+          setLoadingDrafts(false);
+        }
       }
     };
 
@@ -306,7 +337,7 @@ export const Dashboard: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [refreshOfflineSnapshot, user?.id, user?.role]);
+  }, [fetchProfile, refreshOfflineSnapshot, user?.id, user?.role]);
 
   const handleDownloadOffline = async (requestId: number) => {
     if (!user || user.role !== Role.INSPECTOR) return;
@@ -479,7 +510,7 @@ export const Dashboard: React.FC = () => {
     setSelectedInspectionResultId(null);
     setMobileMenuOpen(false);
     if (view === 'users') void fetchUsers();
-    if (view === 'profile') void fetchProfile();
+    if (view === 'profile') void fetchProfile({ showLoading: !profile });
   };
 
   const profileComplete = Boolean(
@@ -487,6 +518,7 @@ export const Dashboard: React.FC = () => {
   );
 
   const openNewDraft = () => {
+    if (loadingProfile && !profile) return;
     if (!profileComplete) {
       switchView('profile');
       setProfileError('Completa tus datos en «Mi cuenta» antes de crear una solicitud.');
@@ -497,6 +529,7 @@ export const Dashboard: React.FC = () => {
   };
 
   const openDraftEditor = (draft: ItseRequest) => {
+    if (loadingProfile && !profile) return;
     if (!profileComplete) {
       switchView('profile');
       setProfileError('Completa tus datos en «Mi cuenta» antes de editar la solicitud.');
@@ -702,7 +735,12 @@ export const Dashboard: React.FC = () => {
                   <p className="ds-page-subtitle">{pageSubtitle}</p>
                 </div>
                 {user?.role === Role.ADMINISTRADO && (activeView === 'requests' || activeView === 'drafts') && (
-                  <button type="button" className="ds-btn ds-btn-md ds-btn-primary" onClick={openNewDraft}>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn-md ds-btn-primary"
+                    disabled={loadingProfile && !profile}
+                    onClick={openNewDraft}
+                  >
                     <PlusIcon size={15} /> Nuevo borrador
                   </button>
                 )}
@@ -732,7 +770,19 @@ export const Dashboard: React.FC = () => {
                   <span>{profileError}</span>
                 </div>
               )}
-              <MyProfile profile={profile} onSaved={saveProfile} />
+              {loadingProfile && !profile ? (
+                <div className="ds-panel" role="status" aria-live="polite">
+                  <div className="ds-panel-body">
+                    <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando datos de tu cuenta...</p>
+                  </div>
+                </div>
+              ) : (
+                <MyProfile
+                  key={profile?.id ?? 'profile-empty'}
+                  profile={profile}
+                  onSaved={saveProfile}
+                />
+              )}
             </>
           ) : activeView === 'users' && user?.role === Role.ADMIN ? (
             <div>
@@ -753,7 +803,9 @@ export const Dashboard: React.FC = () => {
                     </h2>
                     <p className="ds-panel-subtitle">Los nuevos registros comienzan con el rol Administrado.</p>
                   </div>
-                  <span className="ds-lozenge ds-lozenge-info tnum">{users.length} usuarios</span>
+                  <span className="ds-lozenge ds-lozenge-info tnum">
+                    {loadingUsers ? 'Cargando...' : `${users.length} usuarios`}
+                  </span>
                 </div>
 
                 {usersError && (
@@ -899,8 +951,8 @@ export const Dashboard: React.FC = () => {
                   <span>{draftsError}</span>
                 </div>
               )}
-              {loading ? (
-                <div className="ds-panel">
+              {loading || loadingDrafts ? (
+                <div className="ds-panel" role="status" aria-live="polite">
                   <div className="ds-panel-body">
                     <p style={{ color: 'var(--ds-text-subtlest)' }}>Cargando borradores...</p>
                   </div>
@@ -1013,7 +1065,7 @@ export const Dashboard: React.FC = () => {
               requests={requests}
               loading={loading}
               error={requestsError}
-              onRetry={() => void fetchRequests()}
+              onRetry={() => void fetchRequests(undefined, { showLoading: true })}
               onNewDraft={openNewDraft}
               onViewDetail={(id) => setSelectedDetailId(id)}
               onCompleteSubmission={(req) => setSelectedCompleteRequest(req)}
@@ -1025,7 +1077,7 @@ export const Dashboard: React.FC = () => {
               requests={requests}
               loading={loading}
               error={requestsError}
-              onRetry={() => void fetchRequests()}
+              onRetry={() => void fetchRequests(undefined, { showLoading: true })}
               onViewDetail={(id) => setSelectedDetailId(id)}
               onClassifyRisk={(req) => setSelectedClassifyRequest(req)}
               onIssueDocumentRequirement={(req) => setSelectedDocRequirementRequest(req)}
@@ -1046,7 +1098,7 @@ export const Dashboard: React.FC = () => {
               syncingRequestId={syncingRequestId}
               onDownloadOffline={(id) => void handleDownloadOffline(id)}
               onSyncRequest={(id) => void handleSyncOfflineRequest(id)}
-              onRetry={() => void fetchRequests()}
+              onRetry={() => void fetchRequests(undefined, { showLoading: true })}
               onInspect={(id) => setSelectedInspectionResultId(id)}
               onVerifyLifting={(id) => setSelectedVerifyLiftingId(id)}
               onGenerateReport={(req) => void handleGenerateTechnicalReport(req)}

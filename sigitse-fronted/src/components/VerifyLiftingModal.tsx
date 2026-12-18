@@ -96,19 +96,21 @@ export const VerifyLiftingModal: React.FC<VerifyLiftingModalProps> = ({
   useEffect(() => {
     if (!isOpen || !requestId) return;
     let active = true;
-    api
-      .get<ItseRequest>(`/itse/${requestId}`)
-      .then(({ data }) => {
+    const load = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const { data } = await api.get<ItseRequest>(`/itse/${requestId}`);
         if (active) hydrate(data);
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (active) {
           setError(errorMessage(cause, 'No se pudo cargar el detalle del levantamiento.'));
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
     };
