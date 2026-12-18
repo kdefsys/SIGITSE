@@ -4,11 +4,13 @@ import {
   computeOperatorFilterCounts,
   filterOperatorRequests,
   formatShortDate,
+  getPendingSuspendedVisit,
   isDocumentRequirementOverdue,
   isLiftingOverdue,
   isLiftingVerificationPendingVisit,
   isRequestOverdue,
   PROCEDURE_SHORT_CODE,
+  SUSPENSION_CAUSE_LABELS,
   type OperatorFilterKey,
 } from '../utils/request-workflow';
 import { AlertCircleIcon, SearchIcon } from './ui/Icons';
@@ -65,6 +67,11 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
     const docOverdue =
       req.status === RequestStatus.SUBSANACION_DOCUMENTAL && isDocumentRequirementOverdue(req);
     const pendingLiftingVisit = isLiftingVerificationPendingVisit(req);
+    const pendingSuspended = getPendingSuspendedVisit(req);
+    const requiresSuspensionClosure = Boolean(
+      pendingSuspended?.suspensionCause === 'AUSENCIA_ADMINISTRADO' &&
+        pendingSuspended.suspensionRequiresClosure,
+    );
     const liftingLateOrOverdue =
       req.status === RequestStatus.OBSERVADO &&
       (Boolean(req.observationLifting?.isLate) || isLiftingOverdue(req));
@@ -72,7 +79,9 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
       req.status === RequestStatus.PENDIENTE ||
       (req.status === RequestStatus.OBSERVADO && !req.observationLifting);
     const canReschedule =
-      req.status === RequestStatus.EN_REVISION && !req.inspectionRespondedAt;
+      req.status === RequestStatus.EN_REVISION &&
+      !req.inspectionRespondedAt &&
+      !pendingSuspended;
     const canReview =
       req.status === RequestStatus.PENDIENTE ||
       req.status === RequestStatus.EN_REVISION ||
@@ -112,13 +121,31 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Cerrar por vencimiento
           </button>
         )}
-        {pendingLiftingVisit && (
+        {pendingLiftingVisit && !pendingSuspended && (
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-primary"
             onClick={() => onAssignInspector(req)}
           >
             Agendar verificación
+          </button>
+        )}
+        {pendingSuspended && requiresSuspensionClosure && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-danger"
+            onClick={() => onReview(req)}
+          >
+            Denegar por 2.ª ausencia
+          </button>
+        )}
+        {pendingSuspended && !requiresSuspensionClosure && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-primary"
+            onClick={() => onAssignInspector(req)}
+          >
+            Programar continuación
           </button>
         )}
         {req.status === RequestStatus.PENDIENTE && (
@@ -175,7 +202,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Reprogramar
           </button>
         )}
-        {canReview && !reportReady && !liftingLateOrOverdue && (
+        {canReview && !reportReady && !liftingLateOrOverdue && !requiresSuspensionClosure && (
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-secondary"
@@ -396,7 +423,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                                   : `Levantamiento (${req.observationLifting.grantedBusinessDays} d.h.): ${formatShortDate(req.observationLifting.dueAt)}`}
                             </span>
                           )}
-                          {isLiftingVerificationPendingVisit(req) && (
+                          {isLiftingVerificationPendingVisit(req) && !getPendingSuspendedVisit(req) && (
                             <span
                               className="ds-table-meta"
                               style={{ color: 'var(--ds-text-warning)', fontWeight: 600 }}
@@ -404,6 +431,28 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                               Visita presencial por agendar
                             </span>
                           )}
+                          {(() => {
+                            const suspended = getPendingSuspendedVisit(req);
+                            if (!suspended) return null;
+                            const causeLabel = suspended.suspensionCause
+                              ? SUSPENSION_CAUSE_LABELS[suspended.suspensionCause]
+                              : 'Suspensión Art. 12';
+                            return (
+                              <span
+                                className="ds-table-meta"
+                                style={{
+                                  color: suspended.suspensionRequiresClosure
+                                    ? 'var(--ds-text-danger)'
+                                    : 'var(--ds-text-warning)',
+                                  fontWeight: 600,
+                                }}
+                              >
+                                {suspended.suspensionRequiresClosure
+                                  ? `2.ª ausencia/impedimento · Requiere cierre`
+                                  : `Visita suspendida · ${causeLabel}`}
+                              </span>
+                            );
+                          })()}
                           {req.inspector ? (
                             <span className="ds-table-meta">Inspector: {req.inspector.name}</span>
                           ) : showUnassigned ? (

@@ -13,7 +13,13 @@ import {
   mapCatalogItemsToReviewCategories,
 } from '../inspection-catalog-67';
 import { RequestStatus, type ItseRequest, type TechnicalReportSummary } from '../types';
-import { formatShortDate, isLiftingOverdue, STATUS_LABELS } from '../utils/request-workflow';
+import {
+  formatShortDate,
+  getPendingSuspendedVisit,
+  isLiftingOverdue,
+  STATUS_LABELS,
+  SUSPENSION_CAUSE_LABELS,
+} from '../utils/request-workflow';
 import { AlertCircleIcon, CheckIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
@@ -64,6 +70,8 @@ export const ReviewModal: React.FC<Props> = ({
     () => request?.latestTechnicalReport ?? null,
   );
   const lifting = request?.observationLifting ?? null;
+  const pendingSuspended = request ? getPendingSuspendedVisit(request) : null;
+  const requiresSuspensionClosure = Boolean(pendingSuspended?.suspensionRequiresClosure);
   const hasRelevantSafetyFailures = Boolean(
     request?.inspectionCatalog?.items.some((item) => {
       if (item.status !== 'NO_CUMPLE') return false;
@@ -74,6 +82,7 @@ export const ReviewModal: React.FC<Props> = ({
   const canObserve =
     request?.status === RequestStatus.EN_REVISION &&
     !lifting &&
+    !pendingSuspended &&
     !hasRelevantSafetyFailures;
   const reportIsFresh = Boolean(
     localReport &&
@@ -100,11 +109,27 @@ export const ReviewModal: React.FC<Props> = ({
         ?.filter((item) => item.status === 'NO_CUMPLE')
         .map((item) => item.code) ?? [];
     if (legacy.length > 0) return legacy;
-    return request?.inspectionCatalog?.items
+    const catalogCats = request?.inspectionCatalog?.items
       ? mapCatalogItemsToReviewCategories(request.inspectionCatalog.items)
       : [];
+    if (catalogCats.length > 0) return catalogCats;
+    if (request && getPendingSuspendedVisit(request)?.suspensionRequiresClosure) {
+      return ['DOCUMENTACION_CONDICIONES'];
+    }
+    return [];
   });
-  const [observation, setObservation] = useState(() => buildInitialObservation(request));
+  const [observation, setObservation] = useState(() => {
+    const initial = buildInitialObservation(request);
+    if (initial) return initial;
+    const suspended = request ? getPendingSuspendedVisit(request) : null;
+    if (suspended?.suspensionRequiresClosure) {
+      const causeLabel = suspended.suspensionCause
+        ? SUSPENSION_CAUSE_LABELS[suspended.suspensionCause]
+        : 'Causal Art. 12';
+      return `Cierre anticipado de campo (Art. 12 · D.S. N.° 002-2018-PCM) por reincidencia en ${causeLabel}. Acta ${suspended.suspensionActaNumber ?? `#${suspended.id}`}: ${suspended.suspensionDetail ?? 'Imposibilidad reiterada de verificar el establecimiento.'}`;
+    }
+    return '';
+  });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -421,6 +446,16 @@ export const ReviewModal: React.FC<Props> = ({
             </span>
           </div>
         )}
+
+      {requiresSuspensionClosure && pendingSuspended && (
+        <div className="ds-banner ds-banner-danger" role="status">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>
+            Se registró reincidencia en suspensión ({pendingSuspended.suspensionActaNumber ?? `#${pendingSuspended.id}`}).
+            Conforme al Art. 12 del D.S. N.° 002-2018-PCM corresponde finalizar mediante cierre anticipado de campo y denegatoria motivada (sin certificado).
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="ds-banner ds-banner-danger" role="alert">

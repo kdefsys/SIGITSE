@@ -70,7 +70,8 @@ export type ConclusionRoute =
   | 'ORDINARIO_FAVORABLE'
   | 'ORDINARIO_DESFAVORABLE'
   | 'CIERRE_DOCUMENTAL'
-  | 'CIERRE_RIESGO_FUERA_ALCANCE';
+  | 'CIERRE_RIESGO_FUERA_ALCANCE'
+  | 'CIERRE_ANTICIPADO_CAMPO';
 
 export interface TechnicalReportSummary {
   id: number;
@@ -141,6 +142,11 @@ export interface InspectorOption {
 
 export type VisitType = 'INICIAL' | 'CONTINUACION' | 'VERIFICACION_LEVANTAMIENTO';
 export type VisitStatus = 'PROGRAMADA' | 'INICIADA' | 'SUSPENDIDA' | 'FINALIZADA' | 'CANCELADA';
+export type VisitSuspensionCause =
+  | 'AUSENCIA_ADMINISTRADO'
+  | 'COMPLEJIDAD_ESTABLECIMIENTO'
+  | 'IMPEDIMENTO_VERIFICACION'
+  | 'CASO_FORTUITO_FUERZA_MAYOR';
 
 export interface InspectionVisit {
   id: number;
@@ -155,9 +161,17 @@ export interface InspectionVisit {
   notes: string | null;
   cancelReason: string | null;
   originVisitId: number | null;
+  suspensionCause?: VisitSuspensionCause | null;
+  suspensionDetail?: string | null;
+  suspensionActaNumber?: string | null;
+  suspendedAt?: string | null;
+  suggestedResumeDate?: string | null;
+  suspensionRequiresClosure?: boolean;
+  resumptionCommunication?: string | null;
   createdAt: string;
   inspector: Pick<User, 'id' | 'name' | 'email'>;
   scheduledBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  suspendedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
 }
 
 export interface InspectorScheduleSlot {
