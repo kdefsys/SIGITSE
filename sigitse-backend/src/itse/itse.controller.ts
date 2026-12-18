@@ -40,9 +40,12 @@ import { CreateDocumentRequirementDto } from './dto/create-document-requirement.
 import { AssignInspectorDto } from './dto/assign-inspector.dto';
 import { RecordInspectionResultDto } from './dto/record-inspection-result.dto';
 import { ResolveDocumentRequirementDto } from './dto/resolve-document-requirement.dto';
+import { ResolveObservationLiftingDto } from './dto/resolve-observation-lifting.dto';
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
+import { RespondObservationLiftingDto } from './dto/respond-observation-lifting.dto';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
+import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
 import { SubsanateRequestDto } from './dto/subsanate-request.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
 import type { Request } from 'express';
@@ -436,6 +439,87 @@ export class ItseController {
     @Req() req: AuthenticatedRequest,
   ) {
     return this.itseService.submitSubsanation(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/lifting/documents')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: './uploads',
+        filename: (_req, file, callback) => {
+          const ext = extname(file.originalname).toLowerCase() || '.bin';
+          callback(null, `lifting-${randomUUID()}${ext}`);
+        },
+      }),
+      limits: { fileSize: MAX_PDF_SIZE_BYTES },
+    }),
+  )
+  uploadLiftingEvidence(
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    if (!file) {
+      throw new BadRequestException(
+        'Debes seleccionar un archivo PDF, PNG o JPEG válido.',
+      );
+    }
+    return this.itseService.uploadLiftingEvidence(
+      id,
+      file,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('ADMINISTRADO')
+  @Post(':id/lifting/respond')
+  respondObservationLifting(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: RespondObservationLiftingDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.respondObservationLifting(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/lifting/verification-mode')
+  selectLiftingVerificationMode(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SelectLiftingVerificationModeDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.selectLiftingVerificationMode(
+      id,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/lifting/resolve')
+  resolveObservationLifting(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: ResolveObservationLiftingDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.resolveObservationLifting(
       id,
       dto,
       req.user.userId,

@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  LiftingVerificationMode,
+  ObservationLiftingStatus,
   Prisma,
   RequestStatus,
   Role,
@@ -132,14 +134,35 @@ export class ItseVisitsService {
         inspectorId: true,
         inspectionRespondedAt: true,
         establishmentAddress: true,
+        observationLifting: {
+          select: {
+            id: true,
+            status: true,
+            verificationMode: true,
+            originVisitId: true,
+          },
+        },
       },
     });
     if (!currentRequest) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
 
+    const isSchedulingLiftingVisit =
+      currentRequest.status === RequestStatus.EN_VERIFICACION &&
+      currentRequest.observationLifting?.status ===
+        ObservationLiftingStatus.EN_VERIFICACION &&
+      currentRequest.observationLifting?.verificationMode ===
+        LiftingVerificationMode.PRESENCIAL;
+
     const isRescheduling = currentRequest.status === RequestStatus.EN_REVISION;
-    if (isRescheduling) {
+    if (isSchedulingLiftingVisit) {
+      if (!scheduleWindow) {
+        throw new BadRequestException(
+          'Indica fecha y horario para programar la visita presencial de verificación.',
+        );
+      }
+    } else if (isRescheduling) {
       if (currentRequest.inspectionRespondedAt) {
         throw new ConflictException(
           'La inspección ya tiene un resultado registrado; emite el dictamen correspondiente.',
@@ -151,6 +174,14 @@ export class ItseVisitsService {
         );
       }
     } else {
+      if (
+        currentRequest.status === RequestStatus.OBSERVADO &&
+        currentRequest.observationLifting
+      ) {
+        throw new ConflictException(
+          'El expediente tiene un levantamiento de observaciones abierto; espera la respuesta del administrado antes de verificar.',
+        );
+      }
       if (!isAssignableStatus(currentRequest.status)) {
         throw new ConflictException(
           'Solo se puede asignar inspector a una solicitud presentada.',
@@ -214,14 +245,17 @@ export class ItseVisitsService {
       }
     }
 
-    const visitType =
-      dto.visitType ??
-      (currentRequest.status === RequestStatus.OBSERVADO
-        ? VisitType.VERIFICACION_LEVANTAMIENTO
-        : VisitType.INICIAL);
+    const visitType = isSchedulingLiftingVisit
+      ? VisitType.VERIFICACION_LEVANTAMIENTO
+      : (dto.visitType ??
+        (currentRequest.status === RequestStatus.OBSERVADO
+          ? VisitType.VERIFICACION_LEVANTAMIENTO
+          : VisitType.INICIAL));
+
+    const preserveInspectionContext = isRescheduling || isSchedulingLiftingVisit;
 
     return this.prisma.$transaction(async (transaction) => {
-      const request = isRescheduling
+      const request = preserveInspectionContext
         ? await transaction.itseRequest.update({
             where: { id: itseRequestId },
             data: { inspectorId: dto.inspectorId },
@@ -250,7 +284,7 @@ export class ItseVisitsService {
           });
         }
 
-        await transaction.inspectionVisit.create({
+        const createdVisit = await transaction.inspectionVisit.create({
           data: {
             itseRequestId,
             inspectorId: dto.inspectorId,
@@ -263,10 +297,21 @@ export class ItseVisitsService {
               currentRequest.establishmentAddress ??
               'Dirección registrada en el expediente',
             notes,
-            originVisitId: previousActiveVisit?.id ?? null,
+            originVisitId:
+              previousActiveVisit?.id ??
+              (isSchedulingLiftingVisit
+                ? (currentRequest.observationLifting?.originVisitId ?? null)
+                : null),
             scheduledById: userId,
           },
         });
+
+        if (isSchedulingLiftingVisit && currentRequest.observationLifting) {
+          await transaction.observationLifting.update({
+            where: { id: currentRequest.observationLifting.id },
+            data: { verificationVisitId: createdVisit.id },
+          });
+        }
       }
 
       const historyAction = !scheduleWindow
@@ -288,8 +333,8 @@ export class ItseVisitsService {
         actorId: userId,
         action: historyAction,
         description,
-        fromStatus: isRescheduling ? undefined : currentRequest.status,
-        toStatus: isRescheduling ? undefined : request.status,
+        fromStatus: preserveInspectionContext ? undefined : currentRequest.status,
+        toStatus: preserveInspectionContext ? undefined : request.status,
       });
 
       return request;

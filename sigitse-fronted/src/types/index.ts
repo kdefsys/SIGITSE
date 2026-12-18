@@ -18,6 +18,8 @@ export const RequestStatus = {
   DOCUMENTOS_SUBSANADOS: 'DOCUMENTOS_SUBSANADOS',
   EN_REVISION: 'EN_REVISION',
   OBSERVADO: 'OBSERVADO',
+  LEVANTAMIENTO_PRESENTADO: 'LEVANTAMIENTO_PRESENTADO',
+  EN_VERIFICACION: 'EN_VERIFICACION',
   APROBADO: 'APROBADO',
   RECHAZADO: 'RECHAZADO',
 } as const;
@@ -223,6 +225,56 @@ export type DocumentRequirementStatus =
 
 export type DocumentObservationStatus = 'PENDIENTE' | 'ACEPTADA' | 'MANTENIDA';
 
+export type ObservationLiftingStatus =
+  | 'PENDIENTE'
+  | 'PRESENTADO'
+  | 'EN_VERIFICACION'
+  | 'RESUELTO_CONFORME'
+  | 'RESUELTO_CON_OBSERVACIONES'
+  | 'VENCIDO_CERRADO';
+
+export type LiftingVerificationMode = 'DOCUMENTAL' | 'PRESENCIAL';
+
+export type LiftingItemOutcome = 'PENDIENTE' | 'CUMPLE' | 'NO_CUMPLE';
+
+export interface ObservationLiftingItemSummary {
+  id: number;
+  itemCode: string;
+  itemLabel: string;
+  originalDetail: string;
+  applicantResponse: string | null;
+  outcome: LiftingItemOutcome;
+  verificationNote: string | null;
+  verificationMode: LiftingVerificationMode | null;
+  evidenceSummary: string | null;
+  verifiedAt: string | null;
+  verifiedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  createdAt: string;
+}
+
+export interface ObservationLiftingSummary {
+  id: number;
+  status: ObservationLiftingStatus;
+  grantedBusinessDays: number;
+  publishedAt: string;
+  dueAt: string;
+  originVisitId: number | null;
+  createdBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  responseNote: string | null;
+  respondedAt: string | null;
+  respondedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  isLate: boolean;
+  verificationMode: LiftingVerificationMode | null;
+  verificationStartedAt: string | null;
+  verificationStartedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  verificationVisitId: number | null;
+  resolutionSummary: string | null;
+  resolvedAt: string | null;
+  resolvedBy?: Pick<User, 'id' | 'name' | 'email'> | null;
+  items: ObservationLiftingItemSummary[];
+  documents?: ItseDocument[];
+}
+
 export interface DocumentObservation {
   id: number;
   targetField: string;
@@ -255,7 +307,11 @@ export interface DocumentRequirement {
 
 export interface ItseDocument {
   id: number;
-  documentType?: 'DECLARACION_JURADA' | 'SUBSANACION_DOCUMENTAL' | 'OTRO';
+  documentType?:
+    | 'DECLARACION_JURADA'
+    | 'SUBSANACION_DOCUMENTAL'
+    | 'LEVANTAMIENTO_OBSERVACIONES'
+    | 'OTRO';
   version?: number;
   documentRequirementId?: number | null;
   originalName: string;
@@ -333,6 +389,7 @@ export interface ItseRequest {
   subsanationNote?: string | null;
   subsanationSubmittedAt?: string | null;
   documentRequirement?: DocumentRequirement | null;
+  observationLifting?: ObservationLiftingSummary | null;
   visits?: InspectionVisit[];
   activeVisit?: InspectionVisit | null;
   description?: string;

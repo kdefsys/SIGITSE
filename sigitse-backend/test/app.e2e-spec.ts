@@ -112,6 +112,39 @@ describe('AppController (e2e)', () => {
     return request(app.getHttpServer()).get('/admin/users').expect(401);
   });
 
+  it('/itse/1/lifting/documents, /respond, /verification-mode, and /resolve require authentication', async () => {
+    await request(app.getHttpServer())
+      .post('/itse/1/lifting/documents')
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/itse/1/lifting/respond')
+      .send({})
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/itse/1/lifting/verification-mode')
+      .send({})
+      .expect(401);
+    await request(app.getHttpServer())
+      .post('/itse/1/lifting/resolve')
+      .send({})
+      .expect(401);
+  });
+
+  it('rejects inspector calling administrado lifting respond over HTTP', async () => {
+    findUserById.mockResolvedValue({
+      id: 7,
+      email: 'inspector@example.com',
+      role: Role.INSPECTOR,
+    });
+    const token = await app.get(JwtService).signAsync({ sub: 7 });
+
+    await request(app.getHttpServer())
+      .post('/itse/1/lifting/respond')
+      .set('Authorization', `Bearer ${token}`)
+      .send({})
+      .expect(403);
+  });
+
   it('rejects an administrado trying to classify risk over HTTP', async () => {
     findUserById.mockResolvedValue({
       id: 7,

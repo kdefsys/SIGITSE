@@ -4,6 +4,7 @@ import {
   formatShortDate,
   getWorkflowProgress,
   isDocumentRequirementOverdue,
+  isLiftingOverdue,
   isRequestOverdue,
   PROCEDURE_SHORT_CODE,
 } from '../utils/request-workflow';
@@ -129,9 +130,26 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                         )}
                       </span>
                     )}
+                  {request.status === RequestStatus.OBSERVADO &&
+                    request.observationLifting && (
+                      <span className="tnum" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                        Levantamiento ({request.observationLifting.grantedBusinessDays} d.h.):{' '}
+                        {formatShortDate(request.observationLifting.dueAt)}
+                        {request.observationLifting.isLate ? (
+                          <span className="ds-lozenge ds-lozenge-danger">Presentado fuera de plazo</span>
+                        ) : (
+                          isLiftingOverdue(request) && (
+                            <span className="ds-lozenge ds-lozenge-danger">Plazo vencido</span>
+                          )
+                        )}
+                      </span>
+                    )}
                   {request.activeVisit && (
                     <span className="tnum">
-                      Visita: {formatShortDate(request.activeVisit.scheduledDate)} · {request.activeVisit.startTime}–
+                      {request.activeVisit.visitType === 'VERIFICACION_LEVANTAMIENTO'
+                        ? 'Visita de verificación: '
+                        : 'Visita: '}
+                      {formatShortDate(request.activeVisit.scheduledDate)} · {request.activeVisit.startTime}–
                       {request.activeVisit.endTime}
                     </span>
                   )}
@@ -180,15 +198,20 @@ export const CitizenRequestsView: React.FC<CitizenRequestsViewProps> = ({
                     Responder observaciones <ArrowRightIcon size={14} />
                   </button>
                 )}
-                {request.status === RequestStatus.OBSERVADO && (
-                  <button
-                    type="button"
-                    className="ds-btn ds-btn-sm ds-btn-primary"
-                    onClick={() => onSubsanate(request)}
-                  >
-                    Subsanar observaciones <ArrowRightIcon size={14} />
-                  </button>
-                )}
+                {request.status === RequestStatus.OBSERVADO &&
+                  (request.observationLifting?.respondedAt ? (
+                    <span className="ds-lozenge ds-lozenge-danger">
+                      Descargo extemporáneo registrado · En evaluación municipal
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-sm ds-btn-primary"
+                      onClick={() => onSubsanate(request)}
+                    >
+                      Subsanar observaciones <ArrowRightIcon size={14} />
+                    </button>
+                  ))}
                 <button
                   type="button"
                   className="ds-btn ds-btn-sm ds-btn-secondary"

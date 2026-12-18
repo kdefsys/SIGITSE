@@ -9,6 +9,8 @@ import {
   getInspectorStage,
   getWorkflowProgress,
   isDocumentRequirementOverdue,
+  isLiftingOverdue,
+  isLiftingVerificationPendingVisit,
   isRequestOverdue,
   isValidEmail,
   RISK_LABELS,
@@ -144,6 +146,16 @@ describe('getWorkflowProgress', () => {
       step: 4,
       actor: 'ADMINISTRADO',
       actionRequired: true,
+    });
+    expect(getWorkflowProgress(RequestStatus.LEVANTAMIENTO_PRESENTADO)).toMatchObject({
+      step: 4,
+      actor: 'MUNICIPALIDAD',
+      actionRequired: false,
+    });
+    expect(getWorkflowProgress(RequestStatus.EN_VERIFICACION)).toMatchObject({
+      step: 4,
+      actor: 'MUNICIPALIDAD',
+      actionRequired: false,
     });
     expect(getWorkflowProgress(RequestStatus.APROBADO)).toMatchObject({
       step: 5,
@@ -408,6 +420,7 @@ describe('Inspector inbox stage, filtering, and priority sorting', () => {
   it('computes inspector filter tab counts accurately', () => {
     expect(computeInspectorFilterCounts(inspectorSample)).toEqual({
       ALL: 5,
+      VERIFICAR_LEVANTAMIENTO: 0,
       POR_INSPECCIONAR: 2,
       INFORME_PENDIENTE: 1,
       CON_INFORME: 2,
@@ -490,10 +503,144 @@ describe('Inspector inbox stage, filtering, and priority sorting', () => {
     expect(filterOperatorRequests(htmlPayload, 'ALL', '')).toEqual([]);
     expect(computeInspectorFilterCounts(htmlPayload)).toEqual({
       ALL: 0,
+      VERIFICAR_LEVANTAMIENTO: 0,
       POR_INSPECCIONAR: 0,
       INFORME_PENDIENTE: 0,
       CON_INFORME: 0,
     });
     expect(filterAndSortInspectorRequests(htmlPayload, 'ALL', '')).toEqual([]);
+  });
+
+  it('tracks lifting deadlines, pending presencial visit, and prioritizes VERIFICAR_LEVANTAMIENTO above initial inspections', () => {
+    const overdueLifting = makeRequest({
+      id: 30,
+      status: RequestStatus.OBSERVADO,
+      dueAt: '2026-12-30',
+      observationLifting: {
+        id: 1,
+        status: 'PENDIENTE',
+        grantedBusinessDays: 2,
+        publishedAt: '2026-12-10T10:00:00.000Z',
+        dueAt: '2026-12-12',
+        originVisitId: 10,
+        responseNote: null,
+        respondedAt: null,
+        isLate: false,
+        verificationMode: null,
+        verificationStartedAt: null,
+        verificationVisitId: null,
+        resolutionSummary: null,
+        resolvedAt: null,
+        items: [],
+      },
+    });
+    expect(isLiftingOverdue(overdueLifting, '2026-12-13')).toBe(true);
+    expect(isLiftingOverdue(overdueLifting, '2026-12-12')).toBe(false);
+
+    const submittedLifting = makeRequest({
+      id: 31,
+      status: RequestStatus.LEVANTAMIENTO_PRESENTADO,
+      dueAt: '2026-12-25',
+      observationLifting: {
+        id: 2,
+        status: 'PRESENTADO',
+        grantedBusinessDays: 2,
+        publishedAt: '2026-12-10T10:00:00.000Z',
+        dueAt: '2026-12-14',
+        originVisitId: 11,
+        responseNote: 'Corregido',
+        respondedAt: '2026-12-12T10:00:00.000Z',
+        isLate: false,
+        verificationMode: null,
+        verificationStartedAt: null,
+        verificationVisitId: null,
+        resolutionSummary: null,
+        resolvedAt: null,
+        items: [],
+      },
+    });
+
+    const presencialWaitingVisit = makeRequest({
+      id: 32,
+      status: RequestStatus.EN_VERIFICACION,
+      dueAt: '2026-12-26',
+      observationLifting: {
+        id: 3,
+        status: 'EN_VERIFICACION',
+        grantedBusinessDays: 3,
+        publishedAt: '2026-12-10T10:00:00.000Z',
+        dueAt: '2026-12-15',
+        originVisitId: 12,
+        responseNote: 'Corregido',
+        respondedAt: '2026-12-13T10:00:00.000Z',
+        isLate: false,
+        verificationMode: 'PRESENCIAL',
+        verificationStartedAt: '2026-12-14T10:00:00.000Z',
+        verificationVisitId: null,
+        resolutionSummary: null,
+        resolvedAt: null,
+        items: [],
+      },
+      activeVisit: null,
+    });
+    expect(isLiftingVerificationPendingVisit(presencialWaitingVisit)).toBe(true);
+    expect(getInspectorStage(submittedLifting).stage).toBe('VERIFICAR_LEVANTAMIENTO');
+    expect(getInspectorStage(presencialWaitingVisit)).toMatchObject({
+      stage: 'VERIFICAR_LEVANTAMIENTO',
+      badgeLabel: 'Visita de verificación pendiente',
+    });
+
+    const resolvedPostLiftingNeedsV2 = makeRequest({
+      id: 33,
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-28',
+      inspectionRespondedAt: '2026-12-09T10:00:00.000Z',
+      inspectionResult: 'CON_OBSERVACIONES',
+      latestTechnicalReport: {
+        id: 80,
+        version: 1,
+        reportNumber: 'IT-2026-000033-v1',
+        result: 'CON_OBSERVACIONES',
+        sha256: 'v1',
+        photoCount: 1,
+        generatedAt: '2026-12-09T12:00:00.000Z',
+      },
+      observationLifting: {
+        id: 4,
+        status: 'RESUELTO_CONFORME',
+        grantedBusinessDays: 2,
+        publishedAt: '2026-12-10T10:00:00.000Z',
+        dueAt: '2026-12-14',
+        originVisitId: 12,
+        responseNote: 'Corregido',
+        respondedAt: '2026-12-11T10:00:00.000Z',
+        isLate: false,
+        verificationMode: 'DOCUMENTAL',
+        verificationStartedAt: '2026-12-12T10:00:00.000Z',
+        verificationVisitId: null,
+        resolutionSummary: 'Cumple todo',
+        resolvedAt: '2026-12-15T10:00:00.000Z',
+        items: [],
+      },
+    });
+    expect(getInspectorStage(resolvedPostLiftingNeedsV2)).toMatchObject({
+      stage: 'INFORME_PENDIENTE',
+      detailText: 'Verificación: Conforme · Emitir informe',
+    });
+    expect(
+      computeOperatorFilterCounts([presencialWaitingVisit, resolvedPostLiftingNeedsV2], '2026-12-16'),
+    ).toMatchObject({
+      OBSERVADOS: 1,
+      LISTOS_DICTAMEN: 0,
+    });
+
+    const combined = [inspectorSample[1], submittedLifting, presencialWaitingVisit];
+    expect(
+      filterAndSortInspectorRequests(combined, 'ALL', '', '2026-12-17').map((r) => r.id),
+    ).toEqual([31, 32, 1]);
+    expect(computeInspectorFilterCounts(combined)).toMatchObject({
+      VERIFICAR_LEVANTAMIENTO: 2,
+      POR_INSPECCIONAR: 1,
+    });
   });
 });

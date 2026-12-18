@@ -5,7 +5,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { RequestStatus, Role, VisitStatus } from '@prisma/client';
+import {
+  LiftingVerificationMode,
+  RequestStatus,
+  Role,
+  VisitStatus,
+  VisitType,
+} from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { UploadInspectionPhotoDto } from './dto/upload-inspection-photo.dto';
@@ -112,6 +118,9 @@ export class ItseInspectionService {
         status: true,
         inspectionRespondedAt: true,
         _count: { select: { inspectionPhotos: true } },
+        observationLifting: {
+          select: { id: true, status: true, verificationMode: true },
+        },
         visits: {
           where: {
             inspectorId: userId,
@@ -119,7 +128,7 @@ export class ItseInspectionService {
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
-          select: { id: true, status: true },
+          select: { id: true, status: true, visitType: true },
         },
       },
     });
@@ -127,13 +136,19 @@ export class ItseInspectionService {
       await removeUploadedFile(file?.path);
       throw new NotFoundException('Solicitud no encontrada.');
     }
-    if (
-      request.status !== RequestStatus.EN_REVISION ||
-      request.inspectionRespondedAt
-    ) {
+    const activeVisit = request.visits[0] ?? null;
+    const canUploadInInitial =
+      request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt;
+    const canUploadInPresencialVerification =
+      request.status === RequestStatus.EN_VERIFICACION &&
+      request.observationLifting?.verificationMode ===
+        LiftingVerificationMode.PRESENCIAL &&
+      activeVisit?.visitType === VisitType.VERIFICACION_LEVANTAMIENTO;
+
+    if (!canUploadInInitial && !canUploadInPresencialVerification) {
       await removeUploadedFile(file?.path);
       throw new ConflictException(
-        'No puedes adjuntar fotografías porque la inspección ya fue finalizada.',
+        'No puedes adjuntar fotografías fuera de una inspección o visita de verificación activa.',
       );
     }
     if (request._count.inspectionPhotos >= MAX_INSPECTION_PHOTOS) {
@@ -158,8 +173,6 @@ export class ItseInspectionService {
     }
 
     await validateImageFile(file);
-
-    const activeVisit = request.visits[0] ?? null;
 
     return this.prisma.$transaction(async (transaction) => {
       if (activeVisit && activeVisit.status === VisitStatus.PROGRAMADA) {
@@ -222,15 +235,35 @@ export class ItseInspectionService {
     }
     const request = await this.prisma.itseRequest.findFirst({
       where: buildRequestAccessWhere(requestId, userId, role),
-      select: { id: true, status: true, inspectionRespondedAt: true },
+      select: {
+        id: true,
+        status: true,
+        inspectionRespondedAt: true,
+        observationLifting: {
+          select: { verificationMode: true },
+        },
+        visits: {
+          where: {
+            inspectorId: userId,
+            visitType: VisitType.VERIFICACION_LEVANTAMIENTO,
+            status: { in: [VisitStatus.PROGRAMADA, VisitStatus.INICIADA] },
+          },
+          take: 1,
+          select: { id: true },
+        },
+      },
     });
     if (!request) {
       throw new NotFoundException('Solicitud no encontrada.');
     }
-    if (
-      request.status !== RequestStatus.EN_REVISION ||
-      request.inspectionRespondedAt
-    ) {
+    const canDeleteInInitial =
+      request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt;
+    const canDeleteInPresencialVerification =
+      request.status === RequestStatus.EN_VERIFICACION &&
+      request.observationLifting?.verificationMode ===
+        LiftingVerificationMode.PRESENCIAL &&
+      request.visits.length > 0;
+    if (!canDeleteInInitial && !canDeleteInPresencialVerification) {
       throw new ConflictException(
         'No se pueden eliminar fotografías después de finalizar la visita.',
       );

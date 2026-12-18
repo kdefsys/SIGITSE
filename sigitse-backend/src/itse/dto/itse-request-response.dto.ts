@@ -8,6 +8,9 @@ import {
   InspectionResult,
   ItseApplicationCase,
   ItseProcedureCode,
+  LiftingItemOutcome,
+  LiftingVerificationMode,
+  ObservationLiftingStatus,
   PaymentStatus,
   Prisma,
   RiskLevel,
@@ -43,6 +46,7 @@ export const itseRequestResponseInclude = {
       documentType: true,
       version: true,
       documentRequirementId: true,
+      observationLiftingId: true,
       originalName: true,
       mimeType: true,
       size: true,
@@ -79,6 +83,59 @@ export const itseRequestResponseInclude = {
           createdAt: true,
         },
         orderBy: { id: 'asc' },
+      },
+    },
+  },
+  observationLifting: {
+    select: {
+      id: true,
+      status: true,
+      grantedBusinessDays: true,
+      publishedAt: true,
+      dueAt: true,
+      originVisitId: true,
+      createdBy: { select: { id: true, name: true, email: true } },
+      responseNote: true,
+      respondedAt: true,
+      respondedBy: { select: { id: true, name: true, email: true } },
+      isLate: true,
+      verificationMode: true,
+      verificationStartedAt: true,
+      verificationStartedBy: { select: { id: true, name: true, email: true } },
+      verificationVisitId: true,
+      resolutionSummary: true,
+      resolvedAt: true,
+      resolvedBy: { select: { id: true, name: true, email: true } },
+      items: {
+        select: {
+          id: true,
+          itemCode: true,
+          itemLabel: true,
+          originalDetail: true,
+          applicantResponse: true,
+          outcome: true,
+          verificationNote: true,
+          verificationMode: true,
+          evidenceSummary: true,
+          verifiedAt: true,
+          verifiedBy: { select: { id: true, name: true, email: true } },
+          createdAt: true,
+        },
+        orderBy: { id: 'asc' },
+      },
+      documents: {
+        select: {
+          id: true,
+          documentType: true,
+          version: true,
+          documentRequirementId: true,
+          observationLiftingId: true,
+          originalName: true,
+          mimeType: true,
+          size: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'desc' },
       },
     },
   },
@@ -174,6 +231,7 @@ export interface ItseRequestDocumentDto {
   documentType: DocumentType;
   version: number;
   documentRequirementId: number | null;
+  observationLiftingId?: number | null;
   originalName: string;
   mimeType: string;
   size: number;
@@ -208,6 +266,44 @@ export interface DocumentRequirementDto {
   resolvedAt: Date | null;
   resolvedBy: ItseRequestPersonDto | null;
   observations: DocumentObservationDto[];
+}
+
+export interface ObservationLiftingItemDto {
+  id: number;
+  itemCode: string;
+  itemLabel: string;
+  originalDetail: string;
+  applicantResponse: string | null;
+  outcome: LiftingItemOutcome;
+  verificationNote: string | null;
+  verificationMode: LiftingVerificationMode | null;
+  evidenceSummary: string | null;
+  verifiedAt: Date | null;
+  verifiedBy: ItseRequestPersonDto | null;
+  createdAt: Date;
+}
+
+export interface ObservationLiftingDto {
+  id: number;
+  status: ObservationLiftingStatus;
+  grantedBusinessDays: number;
+  publishedAt: Date;
+  dueAt: Date;
+  originVisitId: number | null;
+  createdBy: ItseRequestPersonDto | null;
+  responseNote: string | null;
+  respondedAt: Date | null;
+  respondedBy: ItseRequestPersonDto | null;
+  isLate: boolean;
+  verificationMode: LiftingVerificationMode | null;
+  verificationStartedAt: Date | null;
+  verificationStartedBy: ItseRequestPersonDto | null;
+  verificationVisitId: number | null;
+  resolutionSummary: string | null;
+  resolvedAt: Date | null;
+  resolvedBy: ItseRequestPersonDto | null;
+  items: ObservationLiftingItemDto[];
+  documents: ItseRequestDocumentDto[];
 }
 
 export interface InspectionVisitDto {
@@ -350,6 +446,7 @@ export interface ItseRequestResponseDto {
   subsanationNote: string | null;
   subsanationSubmittedAt: Date | null;
   documentRequirement: DocumentRequirementDto | null;
+  observationLifting: ObservationLiftingDto | null;
   visits: InspectionVisitDto[];
   activeVisit: InspectionVisitDto | null;
   inspectorId: number | null;
@@ -430,6 +527,7 @@ export function toItseRequestResponseDto(
     subsanationNote: request.subsanationNote,
     subsanationSubmittedAt: request.subsanationSubmittedAt,
     documentRequirement: request.documentRequirement ?? null,
+    observationLifting: request.observationLifting ?? null,
     visits,
     activeVisit,
     inspectorId: request.inspectorId,

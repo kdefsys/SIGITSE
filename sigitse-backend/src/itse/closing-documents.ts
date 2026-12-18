@@ -38,6 +38,30 @@ export interface TechnicalReportPhotoSnapshot {
   path: string;
 }
 
+export interface TechnicalReportLiftingItemSnapshot {
+  itemCode: string;
+  itemLabel: string;
+  originalDetail: string;
+  applicantResponse: string | null;
+  outcome: string;
+  verificationNote: string | null;
+  evidenceSummary: string | null;
+  verifiedAt: string | null;
+}
+
+export interface TechnicalReportLiftingSnapshot {
+  status: string;
+  grantedBusinessDays: number;
+  dueAt: string;
+  respondedAt: string | null;
+  isLate: boolean;
+  responseNote: string | null;
+  verificationMode: string | null;
+  resolutionSummary: string | null;
+  resolvedAt: string | null;
+  items: TechnicalReportLiftingItemSnapshot[];
+}
+
 export interface TechnicalReportSnapshot {
   versionTag: 'ITSE_TECHNICAL_REPORT_V1';
   academicNotice: string;
@@ -71,6 +95,7 @@ export interface TechnicalReportSnapshot {
     status: string;
     detail: string | null;
   }>;
+  observationLifting?: TechnicalReportLiftingSnapshot | null;
   photos: TechnicalReportPhotoSnapshot[];
 }
 
@@ -222,6 +247,7 @@ export function buildTechnicalReportSnapshot(input: {
     status: string;
     detail?: string | null;
   }>;
+  observationLifting?: TechnicalReportLiftingSnapshot | null;
   photos: Array<{
     id: number;
     itemCode: string | null;
@@ -268,6 +294,7 @@ export function buildTechnicalReportSnapshot(input: {
       status: item.status,
       detail: item.detail ?? null,
     })),
+    observationLifting: input.observationLifting ?? null,
     photos: input.photos.map((photo) => ({
       id: photo.id,
       itemCode: photo.itemCode,
@@ -731,6 +758,54 @@ export async function renderTechnicalReportPdf(
         getInspectionCategoryLabel(row.code),
         `${STATUS_TEXT[row.status] ?? row.status}${row.detail ? ` - ${row.detail}` : ''}`,
         snapshot.academicNotice,
+      );
+    }
+  }
+
+  if (snapshot.observationLifting) {
+    const lifting = snapshot.observationLifting;
+    drawSectionHeader(
+      ctx,
+      '6. Levantamiento de observaciones y verificación (Art. 23)',
+      snapshot.academicNotice,
+    );
+    drawKeyValueRow(
+      ctx,
+      'Plazo concedido:',
+      `${lifting.grantedBusinessDays} día(s) hábil(es) · Vencimiento: ${formatUtcDate(lifting.dueAt)}`,
+      snapshot.academicNotice,
+    );
+    drawKeyValueRow(
+      ctx,
+      'Recepción del administrado:',
+      lifting.respondedAt
+        ? `${formatLimaDateTime(lifting.respondedAt)}${lifting.isLate ? ' (Fuera de plazo / tardía)' : ' (En plazo)'}`
+        : 'Sin respuesta registrada',
+      snapshot.academicNotice,
+    );
+    drawKeyValueRow(
+      ctx,
+      'Medio de verificación:',
+      lifting.verificationMode ?? 'No definido',
+      snapshot.academicNotice,
+    );
+    if (lifting.resolutionSummary) {
+      drawKeyValueRow(
+        ctx,
+        'Resultado de verificación:',
+        lifting.resolutionSummary,
+        snapshot.academicNotice,
+      );
+    }
+    for (const item of lifting.items) {
+      drawParagraph(
+        ctx,
+        `[${item.itemCode}] ${item.itemLabel} | Observación original: ${item.originalDetail} | Descargo: ${item.applicantResponse ?? 'Sin descargo específico'} | Verificación: ${item.outcome}${item.verificationNote ? ` - ${item.verificationNote}` : ''}`,
+        snapshot.academicNotice,
+        {
+          size: 8.5,
+          color: item.outcome === 'CUMPLE' ? PDF_COLORS.ink : PDF_COLORS.danger,
+        },
       );
     }
   }

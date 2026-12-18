@@ -15,6 +15,7 @@ import { ResolveDocumentRequirementModal } from '../components/ResolveDocumentRe
 import { RespondDocumentRequirementModal } from '../components/RespondDocumentRequirementModal';
 import { ReviewModal } from '../components/ReviewModal';
 import { SubsanationModal } from '../components/SubsanationModal';
+import { VerifyLiftingModal } from '../components/VerifyLiftingModal';
 import { InspectionWorkspaceView } from '../components/InspectionWorkspaceView';
 import { AssignInspectorModal } from '../components/AssignInspectorModal';
 import { RequestDetailView } from '../components/RequestDetailView';
@@ -90,6 +91,7 @@ export const Dashboard: React.FC = () => {
   const [selectedResolveDocRequest, setSelectedResolveDocRequest] = useState<ItseRequest | null>(null);
   const [selectedReviewRequest, setSelectedReviewRequest] = useState<ItseRequest | null>(null);
   const [selectedSubsanateRequest, setSelectedSubsanateRequest] = useState<ItseRequest | null>(null);
+  const [selectedVerifyLiftingId, setSelectedVerifyLiftingId] = useState<number | null>(null);
   const [selectedInspectionResultId, setSelectedInspectionResultId] = useState<number | null>(null);
   const [selectedAssignRequest, setSelectedAssignRequest] = useState<ItseRequest | null>(null);
   const [selectedDetailId, setSelectedDetailId] = useState<number | null>(null);
@@ -817,6 +819,7 @@ export const Dashboard: React.FC = () => {
               generatingReportId={generatingReportId}
               onRetry={() => void fetchRequests()}
               onInspect={(id) => setSelectedInspectionResultId(id)}
+              onVerifyLifting={(id) => setSelectedVerifyLiftingId(id)}
               onGenerateReport={(req) => void handleGenerateTechnicalReport(req)}
               onViewDetail={(id) => setSelectedDetailId(id)}
             />
@@ -888,6 +891,13 @@ export const Dashboard: React.FC = () => {
         isOpen={!!selectedSubsanateRequest}
         onClose={() => setSelectedSubsanateRequest(null)}
         onSuccess={() => fetchRequests('Subsanación enviada para revisión municipal.')}
+      />
+      <VerifyLiftingModal
+        key={selectedVerifyLiftingId ?? 'verify-lifting-closed'}
+        requestId={selectedVerifyLiftingId}
+        isOpen={selectedVerifyLiftingId !== null}
+        onClose={() => setSelectedVerifyLiftingId(null)}
+        onSuccess={(notice) => fetchRequests(notice)}
       />
       <AssignInspectorModal
         key={selectedAssignRequest ? `${selectedAssignRequest.id}-${selectedAssignRequest.activeVisit?.id ?? 'new'}` : 'assign-closed'}

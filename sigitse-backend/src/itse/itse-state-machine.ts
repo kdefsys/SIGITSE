@@ -31,7 +31,16 @@ export const ALLOWED_STATUS_TRANSITIONS: Readonly<
     RequestStatus.RECHAZADO,
   ],
   [RequestStatus.OBSERVADO]: [
+    RequestStatus.LEVANTAMIENTO_PRESENTADO,
     RequestStatus.PENDIENTE,
+    RequestStatus.EN_REVISION,
+    RequestStatus.RECHAZADO,
+  ],
+  [RequestStatus.LEVANTAMIENTO_PRESENTADO]: [
+    RequestStatus.EN_VERIFICACION,
+    RequestStatus.RECHAZADO,
+  ],
+  [RequestStatus.EN_VERIFICACION]: [
     RequestStatus.EN_REVISION,
     RequestStatus.RECHAZADO,
   ],

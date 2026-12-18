@@ -5,6 +5,8 @@ import {
   filterOperatorRequests,
   formatShortDate,
   isDocumentRequirementOverdue,
+  isLiftingOverdue,
+  isLiftingVerificationPendingVisit,
   isRequestOverdue,
   PROCEDURE_SHORT_CODE,
   type OperatorFilterKey,
@@ -62,7 +64,13 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
     const canResolveDocs = req.status === RequestStatus.DOCUMENTOS_SUBSANADOS;
     const docOverdue =
       req.status === RequestStatus.SUBSANACION_DOCUMENTAL && isDocumentRequirementOverdue(req);
-    const canAssign = req.status === RequestStatus.PENDIENTE || req.status === RequestStatus.OBSERVADO;
+    const pendingLiftingVisit = isLiftingVerificationPendingVisit(req);
+    const liftingLateOrOverdue =
+      req.status === RequestStatus.OBSERVADO &&
+      (Boolean(req.observationLifting?.isLate) || isLiftingOverdue(req));
+    const canAssign =
+      req.status === RequestStatus.PENDIENTE ||
+      (req.status === RequestStatus.OBSERVADO && !req.observationLifting);
     const canReschedule =
       req.status === RequestStatus.EN_REVISION && !req.inspectionRespondedAt;
     const canReview =
@@ -70,7 +78,10 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
       req.status === RequestStatus.EN_REVISION ||
       req.status === RequestStatus.OBSERVADO;
     const reportReady =
-      req.status === RequestStatus.EN_REVISION && Boolean(req.latestTechnicalReport);
+      req.status === RequestStatus.EN_REVISION &&
+      Boolean(req.latestTechnicalReport) &&
+      (!req.observationLifting?.resolvedAt ||
+        req.latestTechnicalReport!.generatedAt >= req.observationLifting.resolvedAt);
 
     return (
       <div className="ds-table-actions">
@@ -101,6 +112,15 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Cerrar por vencimiento
           </button>
         )}
+        {pendingLiftingVisit && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-primary"
+            onClick={() => onAssignInspector(req)}
+          >
+            Agendar verificación
+          </button>
+        )}
         {req.status === RequestStatus.PENDIENTE && (
           <button
             type="button"
@@ -128,6 +148,15 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Emitir dictamen
           </button>
         )}
+        {liftingLateOrOverdue && (
+          <button
+            type="button"
+            className="ds-btn ds-btn-sm ds-btn-danger"
+            onClick={() => onReview(req)}
+          >
+            Evaluar vencimiento / Denegar
+          </button>
+        )}
         {canAssign && req.status !== RequestStatus.PENDIENTE && (
           <button
             type="button"
@@ -146,7 +175,7 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             Reprogramar
           </button>
         )}
-        {canReview && !reportReady && (
+        {canReview && !reportReady && !liftingLateOrOverdue && (
           <button
             type="button"
             className="ds-btn ds-btn-sm ds-btn-secondary"
@@ -348,6 +377,33 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
                                 Respuesta tardía
                               </span>
                             )}
+                          {req.status === RequestStatus.OBSERVADO && req.observationLifting && (
+                            <span
+                              className="ds-table-meta"
+                              style={{
+                                color:
+                                  req.observationLifting.isLate || isLiftingOverdue(req)
+                                    ? 'var(--ds-text-danger)'
+                                    : 'var(--ds-text-subtlest)',
+                                fontWeight:
+                                  req.observationLifting.isLate || isLiftingOverdue(req) ? 600 : 400,
+                              }}
+                            >
+                              {req.observationLifting.isLate
+                                ? 'Levantamiento extemporáneo'
+                                : isLiftingOverdue(req)
+                                  ? 'Plazo de levantamiento vencido'
+                                  : `Levantamiento (${req.observationLifting.grantedBusinessDays} d.h.): ${formatShortDate(req.observationLifting.dueAt)}`}
+                            </span>
+                          )}
+                          {isLiftingVerificationPendingVisit(req) && (
+                            <span
+                              className="ds-table-meta"
+                              style={{ color: 'var(--ds-text-warning)', fontWeight: 600 }}
+                            >
+                              Visita presencial por agendar
+                            </span>
+                          )}
                           {req.inspector ? (
                             <span className="ds-table-meta">Inspector: {req.inspector.name}</span>
                           ) : showUnassigned ? (

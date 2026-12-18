@@ -31,27 +31,35 @@ export const AssignInspectorModal: React.FC<Props> = ({
   onClose,
   onSuccess,
 }) => {
+  const isLiftingVerificationVisit =
+    request?.status === RequestStatus.EN_VERIFICACION &&
+    request?.observationLifting?.verificationMode === 'PRESENCIAL';
   const isReschedule =
-    request?.status === RequestStatus.EN_REVISION || Boolean(request?.activeVisit);
+    request?.status === RequestStatus.EN_REVISION ||
+    (!isLiftingVerificationVisit && Boolean(request?.activeVisit));
 
   const [inspectorId, setInspectorId] = useState(() =>
     request?.inspectorId ? String(request.inspectorId) : '',
   );
-  const [scheduledDate, setScheduledDate] = useState(
-    () => request?.activeVisit?.scheduledDate.slice(0, 10) ?? limaTodayIso(),
+  const [scheduledDate, setScheduledDate] = useState(() =>
+    isLiftingVerificationVisit
+      ? limaTodayIso()
+      : (request?.activeVisit?.scheduledDate.slice(0, 10) ?? limaTodayIso()),
   );
-  const [startTime, setStartTime] = useState(
-    () => request?.activeVisit?.startTime ?? '09:00',
+  const [startTime, setStartTime] = useState(() =>
+    isLiftingVerificationVisit ? '09:00' : (request?.activeVisit?.startTime ?? '09:00'),
   );
-  const [endTime, setEndTime] = useState(
-    () => request?.activeVisit?.endTime ?? '10:30',
+  const [endTime, setEndTime] = useState(() =>
+    isLiftingVerificationVisit ? '10:30' : (request?.activeVisit?.endTime ?? '10:30'),
   );
   const [visitType, setVisitType] = useState<VisitType>(
     () =>
-      request?.activeVisit?.visitType ??
-      (request?.status === RequestStatus.OBSERVADO
+      isLiftingVerificationVisit
         ? 'VERIFICACION_LEVANTAMIENTO'
-        : 'INICIAL'),
+        : (request?.activeVisit?.visitType ??
+          (request?.status === RequestStatus.OBSERVADO
+            ? 'VERIFICACION_LEVANTAMIENTO'
+            : 'INICIAL')),
   );
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -142,7 +150,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
         scheduledDate,
         startTime,
         endTime,
-        visitType,
+        visitType: isLiftingVerificationVisit ? 'VERIFICACION_LEVANTAMIENTO' : visitType,
         notes: notes.trim() || undefined,
       });
 
@@ -150,7 +158,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
       const ref = request.expedienteNumber ?? `#${request.id}`;
       await onSuccess(
         chosen
-          ? `Visita ${isReschedule ? 'reprogramada' : 'programada'} con ${chosen.name} para el ${formatShortDate(scheduledDate)} (${startTime}-${endTime}) en ${ref}.`
+          ? `Visita ${isLiftingVerificationVisit ? 'de verificación programada' : isReschedule ? 'reprogramada' : 'programada'} con ${chosen.name} para el ${formatShortDate(scheduledDate)} (${startTime}-${endTime}) en ${ref}.`
           : `Visita actualizada en ${ref}.`,
       );
       onClose();
@@ -168,9 +176,11 @@ export const AssignInspectorModal: React.FC<Props> = ({
       size="md"
       busy={loading}
       title={
-        isReschedule
-          ? `Reprogramar visita · ${request.expedienteNumber ?? `#${request.id}`}`
-          : `Asignar inspector y agendar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+        isLiftingVerificationVisit
+          ? `Programar visita de verificación · ${request.expedienteNumber ?? `#${request.id}`}`
+          : isReschedule
+            ? `Reprogramar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+            : `Asignar inspector y agendar visita · ${request.expedienteNumber ?? `#${request.id}`}`
       }
       subtitle={`${request.title} · El sistema valida que el inspector no tenga cruces de horario en esa fecha.`}
       footer={
@@ -192,9 +202,11 @@ export const AssignInspectorModal: React.FC<Props> = ({
           >
             {loading
               ? 'Guardando agenda...'
-              : isReschedule
-                ? 'Confirmar reprogramación'
-                : 'Confirmar asignación y agenda'}
+              : isLiftingVerificationVisit
+                ? 'Confirmar visita de verificación'
+                : isReschedule
+                  ? 'Confirmar reprogramación'
+                  : 'Confirmar asignación y agenda'}
           </button>
         </>
       }
@@ -263,9 +275,9 @@ export const AssignInspectorModal: React.FC<Props> = ({
             <select
               id="visit-type"
               className="ds-select"
-              value={visitType}
+              value={isLiftingVerificationVisit ? 'VERIFICACION_LEVANTAMIENTO' : visitType}
               onChange={(event) => setVisitType(event.target.value as VisitType)}
-              disabled={loading}
+              disabled={loading || isLiftingVerificationVisit}
             >
               {(Object.keys(VISIT_TYPE_LABELS) as VisitType[]).map((value) => (
                 <option key={value} value={value}>

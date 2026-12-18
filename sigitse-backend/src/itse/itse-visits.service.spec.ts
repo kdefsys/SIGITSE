@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import {
+  LiftingVerificationMode,
+  ObservationLiftingStatus,
   Prisma,
   RequestStatus,
   Role,
@@ -27,6 +29,9 @@ describe('ItseVisitsService (HU-018)', () => {
     inspectionVisit: {
       update: jest.fn<() => Promise<unknown>>(),
       create: jest.fn<() => Promise<unknown>>(),
+    },
+    observationLifting: {
+      update: jest.fn<() => Promise<unknown>>(),
     },
     itseRequestHistory: {
       create: jest.fn<() => Promise<unknown>>(),
@@ -345,6 +350,72 @@ describe('ItseVisitsService (HU-018)', () => {
       data: expect.objectContaining({
         action: 'VISITA_REPROGRAMADA',
       }),
+    });
+  });
+
+  it('schedules VERIFICACION_LEVANTAMIENTO during EN_VERIFICACION without resetting inspection context', async () => {
+    prismaMock.user.findUnique.mockResolvedValueOnce({
+      id: 9,
+      name: 'Inspector Uno',
+      role: Role.INSPECTOR,
+    });
+    prismaMock.itseRequest.findUnique.mockResolvedValueOnce({
+      status: RequestStatus.EN_VERIFICACION,
+      inspectorId: 9,
+      inspectionRespondedAt: new Date('2026-12-20T15:00:00.000Z'),
+      establishmentAddress: 'Av. La Marina 400',
+      observationLifting: {
+        id: 77,
+        status: ObservationLiftingStatus.EN_VERIFICACION,
+        originVisitId: 50,
+        verificationMode: LiftingVerificationMode.PRESENCIAL,
+        verificationVisitId: null,
+      },
+    });
+    prismaMock.inspectionVisit.findFirst.mockResolvedValueOnce(null);
+    prismaMock.inspectionVisit.findMany.mockResolvedValueOnce([]);
+    transactionMock.itseRequest.update.mockResolvedValueOnce({
+      id: 21,
+      status: RequestStatus.EN_VERIFICACION,
+      inspectorId: 9,
+    });
+    transactionMock.inspectionVisit.create.mockResolvedValueOnce({ id: 55 });
+    transactionMock.observationLifting.update.mockResolvedValueOnce({
+      id: 77,
+      verificationVisitId: 55,
+    });
+    transactionMock.itseRequestHistory.create.mockResolvedValueOnce({});
+
+    await service.assignAndSchedule(
+      21,
+      {
+        inspectorId: 9,
+        scheduledDate: '2026-12-23',
+        startTime: '11:00',
+        endTime: '12:00',
+        visitType: VisitType.VERIFICACION_LEVANTAMIENTO,
+      },
+      Role.FUNCIONARIO,
+      2,
+    );
+
+    expect(transactionMock.itseRequest.update).toHaveBeenCalledWith({
+      where: { id: 21 },
+      data: {
+        inspectorId: 9,
+      },
+    });
+    expect(transactionMock.inspectionVisit.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        itseRequestId: 21,
+        inspectorId: 9,
+        visitType: VisitType.VERIFICACION_LEVANTAMIENTO,
+        originVisitId: 50,
+      }),
+    });
+    expect(transactionMock.observationLifting.update).toHaveBeenCalledWith({
+      where: { id: 77 },
+      data: { verificationVisitId: 55 },
     });
   });
 });

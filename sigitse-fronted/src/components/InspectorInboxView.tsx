@@ -5,6 +5,7 @@ import {
   filterAndSortInspectorRequests,
   formatShortDate,
   getInspectorStage,
+  isLiftingVerificationPendingVisit,
   isRequestOverdue,
   type InspectorFilterKey,
   type InspectorStageInfo,
@@ -19,12 +20,14 @@ interface InspectorInboxViewProps {
   generatingReportId: number | null;
   onRetry: () => void;
   onInspect: (requestId: number) => void;
+  onVerifyLifting: (requestId: number) => void;
   onGenerateReport: (request: ItseRequest) => void;
   onViewDetail: (requestId: number) => void;
 }
 
 const FILTER_OPTIONS: ReadonlyArray<{ key: InspectorFilterKey; label: string }> = [
   { key: 'ALL', label: 'Todos' },
+  { key: 'VERIFICAR_LEVANTAMIENTO', label: 'Verificar levantamiento' },
   { key: 'POR_INSPECCIONAR', label: 'Por inspeccionar' },
   { key: 'INFORME_PENDIENTE', label: 'Informe pendiente' },
   { key: 'CON_INFORME', label: 'Con informe' },
@@ -41,8 +44,12 @@ const LOZENGE_CLASS: Record<InspectorStageInfo['badgeTone'], string> = {
 function formatRequestMetaLine(req: ItseRequest): string | null {
   const parts: string[] = [];
   if (req.activeVisit) {
+    const prefix =
+      req.activeVisit.visitType === 'VERIFICACION_LEVANTAMIENTO'
+        ? 'Visita verificación'
+        : 'Visita';
     parts.push(
-      `Visita: ${formatShortDate(req.activeVisit.scheduledDate)} · ${req.activeVisit.startTime}–${req.activeVisit.endTime}`,
+      `${prefix}: ${formatShortDate(req.activeVisit.scheduledDate)} · ${req.activeVisit.startTime}–${req.activeVisit.endTime}`,
     );
   }
   const photosCount = req.inspectionPhotos?.length ?? 0;
@@ -59,6 +66,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
   generatingReportId,
   onRetry,
   onInspect,
+  onVerifyLifting,
   onGenerateReport,
   onViewDetail,
 }) => {
@@ -83,6 +91,8 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
   };
 
   const renderActions = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
+    const canVerifyLifting = stageInfo.stage === 'VERIFICAR_LEVANTAMIENTO';
+    const awaitingLiftingVisit = isLiftingVerificationPendingVisit(req);
     const canInspect = stageInfo.stage === 'POR_INSPECCIONAR';
     const canGenerateReport = stageInfo.stage === 'INFORME_PENDIENTE';
     const isGenerating = generatingReportId === req.id;
@@ -92,6 +102,15 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
 
     return (
       <div className="ds-table-actions">
+        {canVerifyLifting && (
+          <button
+            type="button"
+            className={`ds-btn ds-btn-sm ${awaitingLiftingVisit ? 'ds-btn-secondary' : 'ds-btn-primary'}`}
+            onClick={() => onVerifyLifting(req.id)}
+          >
+            {awaitingLiftingVisit ? 'Ver verificación' : 'Verificar levantamiento'}
+          </button>
+        )}
         {canInspect && (
           <button
             type="button"
