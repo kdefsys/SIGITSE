@@ -1018,44 +1018,44 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                       ? ` · Visita ${formatShortDate(request.activeVisit.scheduledDate)} (${request.activeVisit.startTime}–${request.activeVisit.endTime})`
                       : ''}
                   </p>
+                  <div className="ds-header-meta-row">
+                    {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
+                    <StatusBadge status={request.status} />
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
-                  <StatusBadge status={request.status} />
-                  {!isReadOnly && (
-                    <>
-                      {request.activeVisit && (
-                        <button
-                          type="button"
-                          className="ds-btn ds-btn-md ds-btn-secondary"
-                          onClick={() => {
-                            setError('');
-                            setIsSuspendOpen(true);
-                          }}
-                          disabled={busy}
-                        >
-                          Suspender visita (Art. 12)
-                        </button>
-                      )}
+                {!isReadOnly && (
+                  <div className="ds-header-actions">
+                    {request.activeVisit && (
                       <button
                         type="button"
                         className="ds-btn ds-btn-md ds-btn-secondary"
-                        onClick={() => void handleSaveDraft()}
+                        onClick={() => {
+                          setError('');
+                          setIsSuspendOpen(true);
+                        }}
                         disabled={busy}
                       >
-                        {savingDraft ? 'Guardando...' : 'Guardar borrador'}
+                        Suspender visita (Art. 12)
                       </button>
-                      <button
-                        type="submit"
-                        className="ds-btn ds-btn-md ds-btn-primary"
-                        disabled={busy || !isOnline || hasUnsyncedOps || hasSyncConflicts}
-                      >
-                        {submittingFinal ? 'Finalizando...' : 'Finalizar visita'}
-                      </button>
-                    </>
-                  )}
-                </div>
+                    )}
+                    <button
+                      type="button"
+                      className="ds-btn ds-btn-md ds-btn-secondary"
+                      onClick={() => void handleSaveDraft()}
+                      disabled={busy}
+                    >
+                      {savingDraft ? 'Guardando...' : 'Guardar borrador'}
+                    </button>
+                    <button
+                      type="submit"
+                      className="ds-btn ds-btn-md ds-btn-primary"
+                      disabled={busy || !isOnline || hasUnsyncedOps || hasSyncConflicts}
+                    >
+                      {submittingFinal ? 'Finalizando...' : 'Finalizar visita'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {!isReadOnly && (
@@ -1073,11 +1073,13 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                     flexWrap: 'wrap',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span
-                      className={`ds-lozenge ${isOnline ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}
-                    >
-                      {isOnline ? 'En línea' : 'Sin conexión'}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span className="ds-status-meta">
+                      <span
+                        className={`ds-status-dot ${isOnline ? 'ds-status-dot-success' : 'ds-status-dot-warning'}`}
+                        aria-hidden="true"
+                      />
+                      <span>{isOnline ? 'En línea' : 'Sin conexión'}</span>
                     </span>
                     {offlineRecord && (
                       <span
@@ -1413,9 +1415,11 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                             }}
                           >
                             <div style={{ flex: '1 1 320px' }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
                                 <span className="ds-lozenge ds-lozenge-neutral mono">{def.code}</span>
-                                <span className="ds-lozenge ds-lozenge-info">{def.group}</span>
+                                <span style={{ fontSize: 'var(--ds-text-label)', fontWeight: 600, color: 'var(--ds-text-subtle)' }}>
+                                  {def.group}
+                                </span>
                                 {def.hint && (
                                   <span style={{ fontSize: 'var(--ds-text-label)', color: 'var(--ds-text-subtlest)' }}>
                                     {def.hint}

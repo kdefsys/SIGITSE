@@ -539,32 +539,28 @@ export const FuncionarioInboxView: React.FC<FuncionarioInboxViewProps> = ({
             const overdue = isRequestOverdue(req);
             return (
               <article key={req.id} className="ds-table-mobile-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                  <div className="ds-table-cell-stack">
-                    <span className="mono ds-table-code">
-                      {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
-                    </span>
-                    <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                      {req.title}
-                    </h4>
-                    <p className="ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
-                      {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
-                    </p>
-                  </div>
-                  <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
-                    <StatusBadge status={req.status} />
-                    {(req.pendingSyncConflictsCount ?? 0) > 0 && (
-                      <span className="ds-lozenge ds-lozenge-danger">
-                        Conflicto de sincronización ({req.pendingSyncConflictsCount})
-                      </span>
-                    )}
-                  </div>
+                <div className="ds-mobile-card-head">
+                  <span className="mono ds-table-code">
+                    {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
+                  </span>
+                  <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    {req.title}
+                  </h4>
+                  <p className="ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
+                    {req.establishmentBusinessName || req.applicantName || req.user?.name || 'Sin titular'}
+                  </p>
                 </div>
 
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: 'var(--ds-text-label)' }}>
+                <div className="ds-card-badges">
+                  <StatusBadge status={req.status} />
                   <RiskBadge riskLevel={req.riskLevel} />
+                  {(req.pendingSyncConflictsCount ?? 0) > 0 && (
+                    <span className="ds-lozenge ds-lozenge-danger">
+                      Conflicto de sincronización ({req.pendingSyncConflictsCount})
+                    </span>
+                  )}
                   {req.procedureCode && (
-                    <span className="mono" style={{ color: 'var(--ds-text-subtle)' }}>
+                    <span className="mono ds-table-meta" style={{ color: 'var(--ds-text-subtlest)' }}>
                       {PROCEDURE_SHORT_CODE[req.procedureCode]}
                     </span>
                   )}

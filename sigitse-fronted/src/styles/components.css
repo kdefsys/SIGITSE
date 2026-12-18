@@ -452,6 +452,39 @@
   color: var(--ds-text-danger);
 }
 
+.ds-status-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ds-text-label);
+  font-weight: 500;
+  color: var(--ds-text-subtle);
+  line-height: 1.35;
+}
+
+.ds-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.ds-status-dot-success {
+  background: var(--ds-text-success);
+}
+
+.ds-status-dot-info {
+  background: var(--ds-text-info);
+}
+
+.ds-status-dot-warning {
+  background: var(--ds-text-warning);
+}
+
+.ds-status-dot-danger {
+  background: var(--ds-text-danger);
+}
+
 /* Banners Carbon (esquinas rectas + borde izquierdo 3px) */
 .ds-banner {
   display: flex;
@@ -1182,6 +1215,38 @@
   gap: var(--ds-space-150);
 }
 
+.ds-mobile-card-head {
+  display: grid;
+  gap: 2px;
+}
+
+.ds-card-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ds-table-mobile-card .ds-table-actions {
+  padding-top: var(--ds-space-150);
+  border-top: 1px solid var(--ds-border-subtle);
+}
+
+.ds-header-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: var(--ds-space-100);
+}
+
+.ds-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* Vista guiada del Administrado */
 .ds-request-list {
   display: grid;
@@ -1677,5 +1742,14 @@
 
   .ds-request-card {
     padding: var(--ds-space-200);
+  }
+
+  .ds-lozenge {
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .ds-header-actions {
+    width: 100%;
   }
 }

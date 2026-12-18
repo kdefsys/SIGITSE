@@ -98,7 +98,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
     [requests, filter, query],
   );
 
-  const renderOfflineBadges = (req: ItseRequest) => {
+  const renderOfflineStatus = (req: ItseRequest) => {
     const cached = offlineRecords[req.id];
     const localOps = offlineOpsByRequest[req.id] ?? [];
     const hasConflict =
@@ -114,24 +114,31 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
     }
 
     return (
-      <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+      <>
+        {(hasConflict || hasError || pendingCount > 0) && (
+          <div className="ds-card-badges">
+            {hasConflict && (
+              <span className="ds-lozenge ds-lozenge-danger">
+                Conflicto de sincronización
+              </span>
+            )}
+            {hasError && !hasConflict && (
+              <span className="ds-lozenge ds-lozenge-danger">Error de sync</span>
+            )}
+            {pendingCount > 0 && (
+              <span className="ds-lozenge ds-lozenge-warning tnum">
+                Pendiente de sync ({pendingCount})
+              </span>
+            )}
+          </div>
+        )}
         {cached && (
-          <span className="ds-lozenge ds-lozenge-info">Disponible offline</span>
-        )}
-        {hasConflict && (
-          <span className="ds-lozenge ds-lozenge-danger">
-            Conflicto de sincronización
+          <span className="ds-status-meta">
+            <span className="ds-status-dot ds-status-dot-info" aria-hidden="true" />
+            <span>Disponible offline</span>
           </span>
         )}
-        {hasError && !hasConflict && (
-          <span className="ds-lozenge ds-lozenge-danger">Error de sync</span>
-        )}
-        {pendingCount > 0 && (
-          <span className="ds-lozenge ds-lozenge-warning tnum">
-            Pendiente de sync ({pendingCount})
-          </span>
-        )}
-      </div>
+      </>
     );
   };
 
@@ -258,11 +265,13 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span
-            className={`ds-lozenge ${isOnline ? 'ds-lozenge-success' : 'ds-lozenge-warning'}`}
-          >
-            {isOnline ? 'En línea' : 'Sin conexión · modo offline'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+          <span className="ds-status-meta">
+            <span
+              className={`ds-status-dot ${isOnline ? 'ds-status-dot-success' : 'ds-status-dot-warning'}`}
+              aria-hidden="true"
+            />
+            <span>{isOnline ? 'En línea' : 'Sin conexión · modo offline'}</span>
           </span>
           <span
             className="tnum"
@@ -405,7 +414,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
                           {stageInfo.detailText && (
                             <span className="ds-table-meta">{stageInfo.detailText}</span>
                           )}
-                          {renderOfflineBadges(req)}
+                          {renderOfflineStatus(req)}
                         </div>
                       </td>
                       <td className="tnum" style={{ whiteSpace: 'nowrap' }}>
@@ -436,25 +445,24 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
             const metaLine = formatRequestMetaLine(req);
             return (
               <article key={req.id} className="ds-table-mobile-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
-                  <div className="ds-table-cell-stack">
-                    <span className="mono ds-table-code">
-                      {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
-                    </span>
-                    <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
-                      {req.title}
-                    </h4>
-                    {metaLine && <p className="tnum ds-table-meta">{metaLine}</p>}
-                  </div>
-                  <div style={{ display: 'grid', gap: '4px', justifyItems: 'end' }}>
+                <div className="ds-mobile-card-head">
+                  <span className="mono ds-table-code">
+                    {req.expedienteNumber ? `${req.expedienteNumber} · #${req.id}` : `#${req.id}`}
+                  </span>
+                  <h4 className="ds-table-title" style={{ fontSize: 'var(--ds-text-heading-sm)' }}>
+                    {req.title}
+                  </h4>
+                  {metaLine && <p className="tnum ds-table-meta">{metaLine}</p>}
+                </div>
+
+                <div style={{ display: 'grid', gap: '6px' }}>
+                  <div className="ds-card-badges">
                     {renderStageBadge(req, stageInfo)}
-                    {stageInfo.detailText && (
-                      <span className="ds-table-meta" style={{ textAlign: 'right' }}>
-                        {stageInfo.detailText}
-                      </span>
-                    )}
-                    {renderOfflineBadges(req)}
                   </div>
+                  {stageInfo.detailText && (
+                    <span className="ds-table-meta">{stageInfo.detailText}</span>
+                  )}
+                  {renderOfflineStatus(req)}
                 </div>
 
                 <div

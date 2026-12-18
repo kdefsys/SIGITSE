@@ -333,47 +333,53 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                   >
                     {request.title || `Expediente #${request.id}`}
                   </h1>
+                  <div className="ds-header-meta-row">
+                    {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
+                    <StatusBadge status={request.status} />
+                    {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
+                  </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                  {request.certificate && request.status === 'APROBADO' && (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn-sm ds-btn-primary"
-                      disabled={downloadingTarget !== null}
-                      onClick={() =>
-                        void downloadAttachment(
-                          `/itse/${requestId}/certificate/download`,
-                          `${request.certificate!.certificateNumber}.pdf`,
-                          'certificate',
-                          'No se pudo descargar el certificado ITSE.',
-                        )
-                      }
-                    >
-                      {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
-                    </button>
-                  )}
-                  {(request.hasCargo || request.expedienteNumber) && (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn-sm ds-btn-secondary"
-                      disabled={downloadingTarget !== null}
-                      onClick={() =>
-                        void downloadAttachment(
-                          `/itse/${requestId}/cargo/download`,
-                          `cargo-${request.expedienteNumber ?? request.id}.pdf`,
-                          'cargo',
-                          'No se pudo descargar el cargo de recepción.',
-                        )
-                      }
-                    >
-                      {downloadingTarget === 'cargo' ? 'Descargando cargo...' : 'Descargar cargo (PDF)'}
-                    </button>
-                  )}
-                  {request.riskLevel && <RiskBadge riskLevel={request.riskLevel} />}
-                  <StatusBadge status={request.status} />
-                  {overdue && <span className="ds-lozenge ds-lozenge-danger">Vencido</span>}
-                </div>
+                {(request.certificate && request.status === 'APROBADO') ||
+                request.hasCargo ||
+                request.expedienteNumber ? (
+                  <div className="ds-header-actions">
+                    {request.certificate && request.status === 'APROBADO' && (
+                      <button
+                        type="button"
+                        className="ds-btn ds-btn-sm ds-btn-primary"
+                        disabled={downloadingTarget !== null}
+                        onClick={() =>
+                          void downloadAttachment(
+                            `/itse/${requestId}/certificate/download`,
+                            `${request.certificate!.certificateNumber}.pdf`,
+                            'certificate',
+                            'No se pudo descargar el certificado ITSE.',
+                          )
+                        }
+                      >
+                        {downloadingTarget === 'certificate' ? 'Descargando...' : 'Descargar certificado (PDF)'}
+                      </button>
+                    )}
+                    {(request.hasCargo || request.expedienteNumber) && (
+                      <button
+                        type="button"
+                        className="ds-btn ds-btn-sm ds-btn-secondary"
+                        disabled={downloadingTarget !== null}
+                        onClick={() =>
+                          void downloadAttachment(
+                            `/itse/${requestId}/cargo/download`,
+                            `cargo-${request.expedienteNumber ?? request.id}.pdf`,
+                            'cargo',
+                            'No se pudo descargar el cargo de recepción.',
+                          )
+                        }
+                      >
+                        {downloadingTarget === 'cargo' ? 'Descargando cargo...' : 'Descargar cargo (PDF)'}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
               </div>
             </div>
 
