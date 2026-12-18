@@ -202,7 +202,9 @@ function canonicalizeForHash(value: unknown): unknown {
   }
   if (value && typeof value === 'object') {
     const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(value as Record<string, unknown>).sort()) {
+    for (const key of Object.keys(value as Record<string, unknown>).sort((a, b) =>
+      a.localeCompare(b),
+    )) {
       const entry = (value as Record<string, unknown>)[key];
       if (entry !== undefined) {
         sorted[key] = canonicalizeForHash(entry);

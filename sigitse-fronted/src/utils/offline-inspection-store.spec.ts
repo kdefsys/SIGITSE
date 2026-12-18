@@ -150,4 +150,55 @@ describe('offline-inspection-store (HU-021 / SRS §3.5.13)', () => {
     expect(await store.getDownloadedVisit(20, 7)).toBeNull();
     expect(await store.getDownloadedVisit(21, 7)).not.toBeNull();
   });
+
+  it('uses secure crypto/monotonic fallbacks without Math.random and tracks CONFLICTO state', async () => {
+    const originalCrypto = globalThis.crypto;
+    const getRandomValuesSpy = (arr: Uint8Array) => {
+      arr.fill(0xab);
+      return arr;
+    };
+
+    try {
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: { getRandomValues: getRandomValuesSpy },
+      });
+
+      const storeWithRandomValues = createOfflineInspectionStore(createMemoryOfflineAdapter());
+      const op1 = await storeWithRandomValues.saveLocalDraftOperation({
+        request: makeRequest({ id: 22 }),
+        userId: 7,
+        catalogInspection: makeCatalog('CUMPLE'),
+        nowIso: '2026-12-18T11:00:00.000Z',
+      });
+      expect(op1.operation.clientOperationId).toMatch(/^draft-abababababababab$/);
+
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: undefined,
+      });
+
+      const storeFallback = createOfflineInspectionStore(createMemoryOfflineAdapter());
+      const op2 = await storeFallback.saveLocalDraftOperation({
+        request: makeRequest({ id: 23 }),
+        userId: 7,
+        catalogInspection: makeCatalog('CUMPLE'),
+        nowIso: '2026-12-18T11:05:00.000Z',
+      });
+      expect(op2.operation.clientOperationId).toMatch(/^draft-\d+-[a-z0-9]+$/);
+
+      await storeFallback.updateOperation({
+        ...op2.operation,
+        status: 'CONFLICTO',
+        conflictReason: 'Versión obsoleta',
+      });
+      const refreshed = await storeFallback.saveDownloadedVisit(makeRequest({ id: 23 }), 7);
+      expect(refreshed.syncState).toBe('CONFLICTO');
+    } finally {
+      Object.defineProperty(globalThis, 'crypto', {
+        configurable: true,
+        value: originalCrypto,
+      });
+    }
+  });
 });

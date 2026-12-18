@@ -1,5 +1,9 @@
 import { jest } from '@jest/globals';
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { UsersService } from './users.service';
@@ -19,6 +23,8 @@ describe('UsersService', () => {
     ),
     user: {
       findMany: jest.fn<() => Promise<unknown>>(),
+      findUnique: jest.fn<() => Promise<unknown>>(),
+      update: jest.fn<() => Promise<unknown>>(),
     },
   };
   const service = new UsersService(prismaMock as unknown as PrismaService);
@@ -26,6 +32,109 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('lists users ordered by creation date descending', async () => {
+    prismaMock.user.findMany.mockResolvedValue([adminUser]);
+
+    await expect(service.listUsers()).resolves.toEqual([adminUser]);
+    expect(prismaMock.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: { createdAt: 'desc' } }),
+    );
+  });
+
+  it('returns profile for existing user and throws NotFoundException when missing', async () => {
+    const profile = { id: 7, name: 'Ana', email: 'ana@example.com' };
+    prismaMock.user.findUnique.mockResolvedValueOnce(profile).mockResolvedValueOnce(null);
+
+    await expect(service.getMyProfile(7)).resolves.toEqual(profile);
+    await expect(service.getMyProfile(999)).rejects.toThrow(NotFoundException);
+  });
+
+  it('validates DNI/CE format, trims fields, and maps Prisma P2002 duplicate errors on profile update', async () => {
+    await expect(
+      service.updateMyProfile(7, {
+        name: 'Ana',
+        documentType: 'dni',
+        documentNumber: '123',
+        address: 'Av. 1',
+        phone: '999888777',
+        phoneCountry: 'pe',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    await expect(
+      service.updateMyProfile(7, {
+        name: 'Ana',
+        documentType: 'ce',
+        documentNumber: 'CE-INVALID!',
+        address: 'Av. 1',
+        phone: '999888777',
+        phoneCountry: 'pe',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    const updated = { id: 7, documentType: 'CE', documentNumber: 'AB1234' };
+    prismaMock.user.update.mockResolvedValueOnce(updated);
+
+    await expect(
+      service.updateMyProfile(7, {
+        name: ' Ana ',
+        documentType: 'ce',
+        documentNumber: ' ab1234 ',
+        address: ' Av. Lima 10 ',
+        phone: ' 999888777 ',
+        phoneCountry: ' pe ',
+      }),
+    ).resolves.toEqual(updated);
+    expect(prismaMock.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          name: 'Ana',
+          documentType: 'CE',
+          documentNumber: 'AB1234',
+          address: 'Av. Lima 10',
+          phone: '999888777',
+          phoneCountry: 'PE',
+        },
+      }),
+    );
+
+    const uniqueError = new Prisma.PrismaClientKnownRequestError('Duplicate', {
+      code: 'P2002',
+      clientVersion: '5.22.0',
+    });
+    prismaMock.user.update.mockRejectedValueOnce(uniqueError);
+    await expect(
+      service.updateMyProfile(7, {
+        name: 'Ana',
+        documentType: 'DNI',
+        documentNumber: '12345678',
+        address: 'Av. Lima 10',
+        phone: '999888777',
+        phoneCountry: 'PE',
+      }),
+    ).rejects.toThrow(ConflictException);
+
+    prismaMock.user.update.mockRejectedValueOnce(new Error('DB offline'));
+    await expect(
+      service.updateMyProfile(7, {
+        name: 'Ana',
+        documentType: 'DNI',
+        documentNumber: '12345678',
+        address: 'Av. Lima 10',
+        phone: '999888777',
+        phoneCountry: 'PE',
+      }),
+    ).rejects.toThrow('DB offline');
+  });
+
+  it('throws NotFoundException when updating role of a nonexistent user', async () => {
+    transactionClient.user.findUnique.mockResolvedValueOnce(null);
+
+    await expect(service.updateRole(404, Role.FUNCIONARIO, 1)).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('does not allow an administrator to remove their own role', async () => {
