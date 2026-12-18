@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   ConclusionRoute,
@@ -14,9 +15,8 @@ import {
   Role,
   VisitStatus,
 } from '@prisma/client';
-import { readFile } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import { calculateCertificateDates, dateOnlyUtc, limaDate } from './business-calendar';
 import {
   CertificateSnapshot,
@@ -61,10 +61,17 @@ function formatCode(prefix: string, date: Date, requestId: number, suffix?: stri
 
 @Injectable()
 export class ItseClosingService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   async generateTechnicalReport(id: number, userId: number, role: Role) {
     if (role !== Role.INSPECTOR && role !== Role.FUNCIONARIO) {
@@ -501,15 +508,10 @@ export class ItseClosingService {
   private async loadPhotoBinaries(
     photos: ReadonlyArray<{ id: number; mimeType: string; path: string }>,
   ): Promise<EmbeddedPhotoBinary[]> {
-    const uploadsRoot = resolve(process.cwd(), 'uploads');
     const results: EmbeddedPhotoBinary[] = [];
     for (const photo of photos) {
-      const target = resolve(process.cwd(), photo.path);
-      if (!target.startsWith(`${uploadsRoot}${sep}`)) {
-        continue;
-      }
       try {
-        const bytes = await readFile(target);
+        const bytes = await this.storage.readBuffer(photo.path);
         results.push({ id: photo.id, mimeType: photo.mimeType, bytes });
       } catch {
         // Rendered cleanly as unavailable preview note in PDF

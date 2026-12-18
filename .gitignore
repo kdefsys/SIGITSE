@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .env
+backups/
 
 # Local requirements and planning
 /SRS.md

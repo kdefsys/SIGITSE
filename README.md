@@ -76,3 +76,31 @@ Para borrar los datos locales de prueba, aplicar las migraciones y cargar las cu
 - Integración: usar una base aislada llamada `sigitse_regression`, aplicar las migraciones y ejecutar `npm run test:integration` con su `DATABASE_URL`. Esta prueba recorre el flujo de borrador, presentación y revisión contra la API y la base de datos.
 
 Trabajar en una rama por cambio y abrir un PR hacia `main`. No subir `.env`, archivos de usuarios ni respaldos. Las migraciones publicadas se conservan.
+
+## Despliegue de demostración (Cloudflare Pages + R2 + Oracle Cloud / Render)
+
+- **Frontend (`sigitse-fronted` en Cloudflare Pages):**
+  - Directorio raíz: `sigitse-fronted`
+  - Comando de compilación: `npm run build`
+  - Directorio de salida: `dist`
+  - Variable en build: `VITE_API_BASE_URL=https://api-sigitse.<tu-dominio>`
+  - Incluye `_redirects` (rutas SPA) y `_headers` (`Permissions-Policy: camera=(self)` y `no-cache` en `index.html` y `sw.js`).
+- **Archivos (`STORAGE_DRIVER=r2`):** configurando `R2_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` y `R2_SECRET_ACCESS_KEY` (opcional `R2_REGION=auto`), el backend almacena y sirve PDFs y fotografías en Cloudflare R2 mediante API S3; en local usa `STORAGE_DRIVER=local` por defecto.
+- **Backend + PostgreSQL (`docker-compose.prod.yml`):**
+  - En una VM (p. ej. Oracle Cloud Always Free detrás de Cloudflare Tunnel con `CLOUDFLARE_TUNNEL_TOKEN`), completar `sigitse-backend/.env` (ver `.env.example`), fijar `TRUST_PROXY=1`, y ejecutar:
+    ```bash
+    docker compose -f docker-compose.prod.yml --profile tunnel up -d --build
+    ```
+  - Alternativamente (`sigitse-backend/Dockerfile`), la imagen aplica `npx prisma migrate deploy`, expone `GET /health` y funciona sin cambios en Render + PostgreSQL en Neon.
+
+## Respaldo y restauración
+
+- **Generar respaldo:**
+  ```bash
+  DATABASE_URL="postgresql://..." ./scripts/backup-sigitse.sh ./backups ./sigitse-backend/uploads
+  ```
+- **Restaurar y comprobar integridad SHA-256:**
+  ```bash
+  DATABASE_URL="postgresql://..." ./scripts/restore-sigitse.sh ./backups/<timestamp> --confirm-restore ./sigitse-backend/uploads
+  ```
+  Si `STORAGE_DRIVER=r2`, activar el versionado/replicación o respaldo del bucket en Cloudflare R2 para complementar `db.dump`.

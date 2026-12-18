@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { StorageModule } from '../storage/storage.module';
 import { ItseRequestAccessGuard } from './guards/itse-request-access.guard';
 import { ItseClosingService } from './itse-closing.service';
 import { ItseController } from './itse.controller';
@@ -15,6 +16,7 @@ import { ItseRequestHistoryObserver } from './observers/itse-request-history.obs
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 
 @Module({
+  imports: [StorageModule],
   controllers: [ItseController],
   providers: [
     ItseService,

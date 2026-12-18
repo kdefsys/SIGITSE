@@ -29,6 +29,18 @@ async function bootstrap() {
     throw new Error('The frontend origin must use HTTPS except in local development.');
   }
 
+  const rawTrustProxy = process.env.TRUST_PROXY?.trim();
+  if (rawTrustProxy) {
+    const parsedHops = Number(rawTrustProxy);
+    const expressApp = app.getHttpAdapter().getInstance() as {
+      set: (setting: string, value: unknown) => void;
+    };
+    expressApp.set(
+      'trust proxy',
+      Number.isInteger(parsedHops) && parsedHops > 0 ? parsedHops : 1,
+    );
+  }
+
   app.enableCors({
     origin: parsedFrontendOrigin.origin,
   });
@@ -53,7 +65,7 @@ async function bootstrap() {
     throw new Error(`Invalid PORT value: ${rawPort}`);
   }
 
-  await app.listen(port);
+  await app.listen(port, '0.0.0.0');
 }
 void bootstrap().catch((error: unknown) => {
   console.error('No se pudo iniciar SIGITSE backend', error);

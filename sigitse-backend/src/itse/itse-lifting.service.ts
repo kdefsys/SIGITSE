@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DocumentType,
@@ -38,6 +39,7 @@ import {
 import { HISTORY_ACTION } from './observers/itse-request-status.observer';
 import { ItseRequestStatusSubject } from './observers/itse-request-status.subject';
 import { removeUploadedFile, validatePdfFile } from './pdf-validation';
+import { FileStorageService } from '../storage/file-storage.service';
 
 const CALENDAR_SCOPE = 'LIMA';
 const MAX_LIFTING_EVIDENCE_FILES = 20;
@@ -53,10 +55,17 @@ export interface OpenObservationLiftingParams {
 
 @Injectable()
 export class ItseLiftingService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   async openLiftingInTx(
     transaction: Prisma.TransactionClient,
@@ -185,51 +194,57 @@ export class ItseLiftingService {
       await validateImageFile(file);
     }
 
-    return this.prisma.$transaction(async (transaction) => {
-      const latestDoc = await transaction.document.findFirst({
-        where: {
-          itseRequestId: requestId,
-          documentType: DocumentType.LEVANTAMIENTO_OBSERVACIONES,
-        },
-        orderBy: [{ version: 'desc' }, { id: 'desc' }],
-        select: { version: true },
-      });
-      const nextVersion = (latestDoc?.version ?? 0) + 1;
+    const storedPath = await this.storage.persistUploadedFile(file);
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const latestDoc = await transaction.document.findFirst({
+          where: {
+            itseRequestId: requestId,
+            documentType: DocumentType.LEVANTAMIENTO_OBSERVACIONES,
+          },
+          orderBy: [{ version: 'desc' }, { id: 'desc' }],
+          select: { version: true },
+        });
+        const nextVersion = (latestDoc?.version ?? 0) + 1;
 
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          documentType: DocumentType.LEVANTAMIENTO_OBSERVACIONES,
-          version: nextVersion,
-          itseRequestId: requestId,
-          observationLiftingId: lifting.id,
-        },
-        select: {
-          id: true,
-          documentType: true,
-          version: true,
-          observationLiftingId: true,
-          originalName: true,
-          mimeType: true,
-          size: true,
-          createdAt: true,
-        },
-      });
+        const document = await transaction.document.create({
+          data: {
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            documentType: DocumentType.LEVANTAMIENTO_OBSERVACIONES,
+            version: nextVersion,
+            itseRequestId: requestId,
+            observationLiftingId: lifting.id,
+          },
+          select: {
+            id: true,
+            documentType: true,
+            version: true,
+            observationLiftingId: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
+        });
 
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId,
-        actorId: userId,
-        action: HISTORY_ACTION.OBSERVATION_LIFTING_EVIDENCE_UPLOADED,
-        description: `Se adjuntó evidencia de levantamiento v${nextVersion}: ${file.originalname}.`,
-      });
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId,
+          actorId: userId,
+          action: HISTORY_ACTION.OBSERVATION_LIFTING_EVIDENCE_UPLOADED,
+          description: `Se adjuntó evidencia de levantamiento v${nextVersion}: ${file.originalname}.`,
+        });
 
-      return document;
-    });
+        return document;
+      });
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async respondLifting(

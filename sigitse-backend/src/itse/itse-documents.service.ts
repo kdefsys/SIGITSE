@@ -3,10 +3,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DocumentType, RequestStatus, Role } from '@prisma/client';
 import { existsSync } from 'fs';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import {
   listReferenceFormats,
   resolveReferenceFormat,
@@ -27,10 +29,17 @@ import { itseRequestResponseInclude } from './dto/itse-request-response.dto';
 
 @Injectable()
 export class ItseDocumentsService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   listFormats() {
     return listReferenceFormats();
@@ -72,35 +81,41 @@ export class ItseDocumentsService {
     }
     await validatePdfFile(file);
 
-    return this.prisma.$transaction(async (transaction) => {
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          documentType: DocumentType.DECLARACION_JURADA,
-          itseRequestId,
-        },
-        select: {
-          id: true,
-          documentType: true,
-          originalName: true,
-          mimeType: true,
-          size: true,
-          createdAt: true,
-        },
+    const storedPath = await this.storage.persistUploadedFile(file);
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const document = await transaction.document.create({
+          data: {
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            documentType: DocumentType.DECLARACION_JURADA,
+            itseRequestId,
+          },
+          select: {
+            id: true,
+            documentType: true,
+            originalName: true,
+            mimeType: true,
+            size: true,
+            createdAt: true,
+          },
+        });
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId: itseRequestId,
+          actorId: userId,
+          action: HISTORY_ACTION.SWORN_DECLARATION_UPLOADED,
+          description: `Se adjuntó la Declaración Jurada (Anexo 4): ${file.originalname}.`,
+        });
+        return document;
       });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: itseRequestId,
-        actorId: userId,
-        action: HISTORY_ACTION.SWORN_DECLARATION_UPLOADED,
-        description: `Se adjuntó la Declaración Jurada (Anexo 4): ${file.originalname}.`,
-      });
-      return document;
-    });
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async attachDocument(
@@ -110,32 +125,44 @@ export class ItseDocumentsService {
     role: Role,
   ) {
     if (role !== Role.ADMINISTRADO) {
+      await removeUploadedFile(file?.path);
       throw new ForbiddenException(
         'Solo el propietario puede adjuntar documentos.',
       );
     }
-    await ensureItseRequestAccess(this.prisma, itseRequestId, userId, role);
+    try {
+      await ensureItseRequestAccess(this.prisma, itseRequestId, userId, role);
+    } catch (error) {
+      await removeUploadedFile(file?.path);
+      throw error;
+    }
 
-    return this.prisma.$transaction(async (transaction) => {
-      const document = await transaction.document.create({
-        data: {
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          itseRequestId,
-        },
+    const storedPath = await this.storage.persistUploadedFile(file);
+    try {
+      return await this.prisma.$transaction(async (transaction) => {
+        const document = await transaction.document.create({
+          data: {
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            itseRequestId,
+          },
+        });
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId: itseRequestId,
+          actorId: userId,
+          action: HISTORY_ACTION.DOCUMENT_UPLOADED,
+          description: `Se adjuntó el documento ${file.originalname}.`,
+        });
+        return document;
       });
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId: itseRequestId,
-        actorId: userId,
-        action: HISTORY_ACTION.DOCUMENT_UPLOADED,
-        description: `Se adjuntó el documento ${file.originalname}.`,
-      });
-      return document;
-    });
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async findDocumentForDownload(

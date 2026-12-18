@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   InspectionSyncOperationType,
@@ -12,6 +13,7 @@ import {
   VisitStatus,
 } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { FileStorageService } from '../storage/file-storage.service';
 import { DismissSyncConflictDto } from './dto/dismiss-sync-conflict.dto';
 import { SyncInspectionDraftDto } from './dto/sync-inspection-draft.dto';
 import { SyncInspectionPhotoDto } from './dto/sync-inspection-photo.dto';
@@ -30,10 +32,17 @@ const MAX_INSPECTION_PHOTOS = 40;
 
 @Injectable()
 export class ItseSyncService {
+  private readonly defaultFileStorage = new FileStorageService();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly requestStatusSubject: ItseRequestStatusSubject,
+    @Optional() private readonly fileStorage?: FileStorageService,
   ) {}
+
+  private get storage(): FileStorageService {
+    return this.fileStorage ?? this.defaultFileStorage;
+  }
 
   async syncDraft(
     requestId: number,
@@ -258,45 +267,51 @@ export class ItseSyncService {
     const clientRecordedAt = new Date(dto.clientRecordedAt);
 
     if (decision.kind === 'CONFLICT') {
-      const quarantined = await this.prisma.$transaction(async (transaction) => {
-        const created = await transaction.inspectionSyncOperation.create({
-          data: {
-            clientOperationId,
-            itseRequestId: requestId,
-            visitId: dto.visitId ?? null,
-            actorId: userId,
-            operationType: InspectionSyncOperationType.UPLOAD_PHOTO,
-            status: InspectionSyncStatus.CONFLICTO,
-            baseRevision: dto.baseRevision ?? null,
-            clientRecordedAt,
-            conflictReason: decision.reason,
-            quarantinedPhotoPath: file.path,
-            payload: {
-              caption,
-              itemCode,
-              originalName: file.originalname,
-              mimeType: file.mimetype,
-              size: file.size,
+      const quarantinedPath = await this.storage.persistUploadedFile(file);
+      try {
+        const quarantined = await this.prisma.$transaction(async (transaction) => {
+          const created = await transaction.inspectionSyncOperation.create({
+            data: {
+              clientOperationId,
+              itseRequestId: requestId,
+              visitId: dto.visitId ?? null,
+              actorId: userId,
+              operationType: InspectionSyncOperationType.UPLOAD_PHOTO,
+              status: InspectionSyncStatus.CONFLICTO,
+              baseRevision: dto.baseRevision ?? null,
+              clientRecordedAt,
+              conflictReason: decision.reason,
+              quarantinedPhotoPath: quarantinedPath,
+              payload: {
+                caption,
+                itemCode,
+                originalName: file.originalname,
+                mimeType: file.mimetype,
+                size: file.size,
+              },
             },
-          },
+          });
+          await this.requestStatusSubject.notify({
+            transaction,
+            requestId,
+            actorId: userId,
+            action: HISTORY_ACTION.SYNC_CONFLICT_DETECTED,
+            description: `Fotografía offline en cuarentena (${clientOperationId}): ${decision.reason}`,
+          });
+          return created;
         });
-        await this.requestStatusSubject.notify({
-          transaction,
-          requestId,
-          actorId: userId,
-          action: HISTORY_ACTION.SYNC_CONFLICT_DETECTED,
-          description: `Fotografía offline en cuarentena (${clientOperationId}): ${decision.reason}`,
-        });
-        return created;
-      });
 
-      return {
-        operation: this.serializeOperation(quarantined),
-        idempotentReplay: false,
-        conflict: true,
-        inspectionRevision: null,
-        photo: null,
-      };
+        return {
+          operation: this.serializeOperation(quarantined),
+          idempotentReplay: false,
+          conflict: true,
+          inspectionRevision: null,
+          photo: null,
+        };
+      } catch (error) {
+        await this.storage.deleteStoredFile(quarantinedPath);
+        throw error;
+      }
     }
 
     const currentPhotoCount = await this.prisma.inspectionPhoto.count({
@@ -309,56 +324,62 @@ export class ItseSyncService {
       );
     }
 
-    const result = await this.prisma.$transaction(async (transaction) => {
-      const photo = await transaction.inspectionPhoto.create({
-        data: {
-          itseRequestId: requestId,
-          visitId: context.activeVisitId,
-          itemCode,
-          caption,
-          filename: file.filename,
-          originalName: file.originalname,
-          mimeType: file.mimetype,
-          size: file.size,
-          path: file.path,
-          uploadedById: userId,
-          clientOperationId,
-        },
-      });
+    const storedPath = await this.storage.persistUploadedFile(file);
+    try {
+      const result = await this.prisma.$transaction(async (transaction) => {
+        const photo = await transaction.inspectionPhoto.create({
+          data: {
+            itseRequestId: requestId,
+            visitId: context.activeVisitId,
+            itemCode,
+            caption,
+            filename: file.filename,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            path: storedPath,
+            uploadedById: userId,
+            clientOperationId,
+          },
+        });
 
-      const operation = await transaction.inspectionSyncOperation.create({
-        data: {
-          clientOperationId,
-          itseRequestId: requestId,
-          visitId: dto.visitId ?? context.activeVisitId,
+        const operation = await transaction.inspectionSyncOperation.create({
+          data: {
+            clientOperationId,
+            itseRequestId: requestId,
+            visitId: dto.visitId ?? context.activeVisitId,
+            actorId: userId,
+            operationType: InspectionSyncOperationType.UPLOAD_PHOTO,
+            status: InspectionSyncStatus.APLICADO,
+            baseRevision: dto.baseRevision ?? null,
+            clientRecordedAt,
+          },
+        });
+
+        await this.requestStatusSubject.notify({
+          transaction,
+          requestId,
           actorId: userId,
-          operationType: InspectionSyncOperationType.UPLOAD_PHOTO,
-          status: InspectionSyncStatus.APLICADO,
-          baseRevision: dto.baseRevision ?? null,
-          clientRecordedAt,
-        },
+          action: HISTORY_ACTION.INSPECTION_PHOTO_UPLOADED,
+          description: itemCode
+            ? `Fotografía sincronizada para el ítem ${itemCode}: ${caption}.`
+            : `Fotografía sincronizada en el panel general: ${caption}.`,
+        });
+
+        return { photo, operation };
       });
 
-      await this.requestStatusSubject.notify({
-        transaction,
-        requestId,
-        actorId: userId,
-        action: HISTORY_ACTION.INSPECTION_PHOTO_UPLOADED,
-        description: itemCode
-          ? `Fotografía sincronizada para el ítem ${itemCode}: ${caption}.`
-          : `Fotografía sincronizada en el panel general: ${caption}.`,
-      });
-
-      return { photo, operation };
-    });
-
-    return {
-      operation: this.serializeOperation(result.operation),
-      idempotentReplay: false,
-      conflict: false,
-      inspectionRevision: context.request.inspectionRevision,
-      photo: result.photo,
-    };
+      return {
+        operation: this.serializeOperation(result.operation),
+        idempotentReplay: false,
+        conflict: false,
+        inspectionRevision: context.request.inspectionRevision,
+        photo: result.photo,
+      };
+    } catch (error) {
+      await this.storage.deleteStoredFile(storedPath);
+      throw error;
+    }
   }
 
   async dismissConflict(
