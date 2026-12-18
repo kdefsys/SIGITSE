@@ -20,7 +20,12 @@ import {
   INSPECTION_CATALOG_VERSION,
   getCatalogItemMeta,
 } from '../inspection-catalog-67';
-import { PROCEDURE_SHORT_CODE, RISK_LABELS } from '../utils/request-workflow';
+import {
+  formatShortDate,
+  PROCEDURE_SHORT_CODE,
+  RISK_LABELS,
+  SUSPENSION_CAUSE_LABELS,
+} from '../utils/request-workflow';
 import { AlertCircleIcon, CheckIcon, ChevronLeftIcon } from './ui/Icons';
 import { RiskBadge, StatusBadge } from './ui/StatusBadge';
 
@@ -65,6 +70,8 @@ const ACTION_LABELS: Record<string, string> = {
   VISITA_PROGRAMADA: 'Visita de inspección programada',
   VISITA_REPROGRAMADA: 'Visita de inspección reprogramada',
   VISITA_INICIADA: 'Visita de inspección iniciada',
+  VISITA_SUSPENDIDA: 'Visita de inspección suspendida (Art. 12)',
+  VISITA_CONTINUACION_PROGRAMADA: 'Visita de continuación programada',
   EVIDENCIA_FOTOGRAFICA_ADJUNTADA: 'Evidencia fotográfica adjuntada',
   INFORME_TECNICO_EMITIDO: 'Informe técnico y panel fotográfico emitidos',
   CONCLUSION_EMITIDA: 'Documento de conclusión emitido',
@@ -99,6 +106,7 @@ const CONCLUSION_ROUTE_LABELS: Record<ConclusionRoute, string> = {
   ORDINARIO_DESFAVORABLE: 'Procedimiento ordinario desfavorable',
   CIERRE_DOCUMENTAL: 'Cierre documental desfavorable',
   CIERRE_RIESGO_FUERA_ALCANCE: 'Cierre por riesgo fuera del alcance ITSE posterior',
+  CIERRE_ANTICIPADO_CAMPO: 'Cierre anticipado de campo (Art. 12)',
 };
 
 export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
@@ -1376,6 +1384,50 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
                               <span style={{ color: 'var(--ds-text-danger)' }}>
                                 Motivo de reprogramación/cancelación: {visit.cancelReason}
                               </span>
+                            )}
+                            {visit.resumptionCommunication && (
+                              <span style={{ color: 'var(--ds-text-subtle)' }}>
+                                Comunicación de reanudación: {visit.resumptionCommunication}
+                              </span>
+                            )}
+                            {visit.status === 'SUSPENDIDA' && (
+                              <div style={{ display: 'grid', gap: '4px', marginTop: '4px' }}>
+                                <span style={{ color: 'var(--ds-text-warning)', fontWeight: 600 }}>
+                                  {visit.suspensionActaNumber ?? `ACTA-SUSP-#${visit.id}`} ·{' '}
+                                  {visit.suspensionCause
+                                    ? SUSPENSION_CAUSE_LABELS[visit.suspensionCause]
+                                    : 'Suspensión Art. 12'}
+                                  {visit.suspensionRequiresClosure
+                                    ? ' (Reincidencia · Exige cierre)'
+                                    : visit.suggestedResumeDate
+                                      ? ` · Sugerida hasta ${formatShortDate(visit.suggestedResumeDate)}`
+                                      : ''}
+                                </span>
+                                {visit.suspensionDetail && (
+                                  <span style={{ color: 'var(--ds-text)' }}>
+                                    Sustento: {visit.suspensionDetail}
+                                  </span>
+                                )}
+                                <div>
+                                  <button
+                                    type="button"
+                                    className="ds-btn ds-btn-sm ds-btn-secondary"
+                                    disabled={downloadingTarget === `suspension-acta-${visit.id}`}
+                                    onClick={() =>
+                                      void downloadAttachment(
+                                        `/itse/${request.id}/visits/${visit.id}/suspension-acta/download`,
+                                        `${visit.suspensionActaNumber ?? `ACTA-SUSP-${request.id}-V${visit.id}`}.pdf`,
+                                        `suspension-acta-${visit.id}`,
+                                        'No se pudo descargar el acta de suspensión.',
+                                      )
+                                    }
+                                  >
+                                    {downloadingTarget === `suspension-acta-${visit.id}`
+                                      ? 'Descargando...'
+                                      : 'Descargar acta de suspensión (PDF)'}
+                                  </button>
+                                </div>
+                              </div>
                             )}
                           </div>
                           <span

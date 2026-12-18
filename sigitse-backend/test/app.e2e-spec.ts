@@ -175,6 +175,31 @@ describe('AppController (e2e)', () => {
       .expect(403);
   });
 
+  it('/itse/1/visits/1/suspend and suspension-acta/download enforce auth and inspector role', async () => {
+    await request(app.getHttpServer())
+      .post('/itse/1/visits/1/suspend')
+      .send({})
+      .expect(401);
+    await request(app.getHttpServer())
+      .get('/itse/1/visits/1/suspension-acta/download')
+      .expect(401);
+
+    findUserById.mockResolvedValue({
+      id: 8,
+      email: 'funcionario@example.com',
+      role: Role.FUNCIONARIO,
+    });
+    const funcionarioToken = await app.get(JwtService).signAsync({ sub: 8 });
+    await request(app.getHttpServer())
+      .post('/itse/1/visits/1/suspend')
+      .set('Authorization', `Bearer ${funcionarioToken}`)
+      .send({
+        cause: 'COMPLEJIDAD_ESTABLECIMIENTO',
+        detail: 'Detalle válido de prueba con más de diez caracteres.',
+      })
+      .expect(403);
+  });
+
   afterEach(async () => {
     await app.close();
   });

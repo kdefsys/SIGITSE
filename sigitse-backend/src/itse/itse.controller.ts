@@ -43,6 +43,7 @@ import { ResolveDocumentRequirementDto } from './dto/resolve-document-requiremen
 import { ResolveObservationLiftingDto } from './dto/resolve-observation-lifting.dto';
 import { RespondDocumentRequirementDto } from './dto/respond-document-requirement.dto';
 import { RespondObservationLiftingDto } from './dto/respond-observation-lifting.dto';
+import { SuspendVisitDto } from './dto/suspend-visit.dto';
 import { SaveInspectionDraftDto } from './dto/save-inspection-draft.dto';
 import { SaveItseDraftDto } from './dto/save-itse-draft.dto';
 import { SelectLiftingVerificationModeDto } from './dto/select-lifting-verification-mode.dto';
@@ -697,5 +698,40 @@ export class ItseController {
       req.user.role,
       req.user.userId,
     );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('INSPECTOR')
+  @Post(':id/visits/:visitId/suspend')
+  suspendVisit(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('visitId', ParseIntPipe) visitId: number,
+    @Body() dto: SuspendVisitDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.itseService.suspendVisit(
+      id,
+      visitId,
+      dto,
+      req.user.userId,
+      req.user.role,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, RolesGuard, ItseRequestAccessGuard)
+  @Roles('FUNCIONARIO', 'INSPECTOR', 'ADMINISTRADO')
+  @Get(':id/visits/:visitId/suspension-acta/download')
+  async downloadSuspensionActa(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('visitId', ParseIntPipe) visitId: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    const acta = await this.itseService.getSuspensionActaForDownload(
+      id,
+      visitId,
+      req.user.userId,
+      req.user.role,
+    );
+    return this.pdfStream(acta.filename, acta.buffer);
   }
 }

@@ -14,6 +14,7 @@ import type {
   InspectionChecklistStatus,
   InspectionPhoto,
   ItseRequest,
+  VisitSuspensionCause,
 } from '../types';
 import {
   AlertCircleIcon,
@@ -23,8 +24,13 @@ import {
   SearchIcon,
   XIcon,
 } from './ui/Icons';
+import { Modal } from './ui/Modal';
 import { RiskBadge, StatusBadge } from './ui/StatusBadge';
-import { formatShortDate } from '../utils/request-workflow';
+import {
+  formatShortDate,
+  getPendingSuspendedVisit,
+  SUSPENSION_CAUSE_LABELS,
+} from '../utils/request-workflow';
 
 type WorkspaceSection = InspectionCatalogBlock | 'EVIDENCIAS';
 type ItemFilter = 'ALL' | 'UNANSWERED' | 'NO_CUMPLE' | 'NO_APLICA';
@@ -104,6 +110,13 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
 
   const [savingDraft, setSavingDraft] = useState(false);
   const [submittingFinal, setSubmittingFinal] = useState(false);
+  const [isSuspendOpen, setIsSuspendOpen] = useState(false);
+  const [suspendCause, setSuspendCause] = useState<VisitSuspensionCause>(
+    'COMPLEJIDAD_ESTABLECIMIENTO',
+  );
+  const [suspendDetail, setSuspendDetail] = useState('');
+  const [suspending, setSuspending] = useState(false);
+  const [downloadingActaId, setDownloadingActaId] = useState<number | null>(null);
 
   const [panelUploadItemCode, setPanelUploadItemCode] = useState('');
   const [panelUploadCaption, setPanelUploadCaption] = useState('');
@@ -224,8 +237,9 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
     return grouped;
   }, [photos]);
 
-  const isReadOnly = Boolean(request?.inspectionRespondedAt);
-  const busy = savingDraft || submittingFinal || uploadingPhoto;
+  const pendingSuspended = request ? getPendingSuspendedVisit(request) : null;
+  const isReadOnly = Boolean(request?.inspectionRespondedAt) || Boolean(pendingSuspended);
+  const busy = savingDraft || submittingFinal || uploadingPhoto || suspending;
 
   const setItemStatus = (code: string, status: InspectionChecklistStatus) => {
     setAnswers((current) => {
@@ -398,6 +412,66 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
       );
     } finally {
       setDownloadingPhotoId(null);
+    }
+  };
+
+  const handleDownloadSuspensionActa = async (visitId: number, actaNumber?: string | null) => {
+    setError('');
+    setDownloadingActaId(visitId);
+    try {
+      const { data } = await api.get<Blob>(
+        `/itse/${requestId}/visits/${visitId}/suspension-acta/download`,
+        { responseType: 'blob' },
+      );
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${actaNumber ?? `ACTA-SUSP-${requestId}-V${visitId}`}.pdf`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause: unknown) {
+      setError(errorMessage(cause, 'No se pudo descargar el acta de suspensión.'));
+    } finally {
+      setDownloadingActaId(null);
+    }
+  };
+
+  const handleSuspendVisit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!request?.activeVisit) return;
+    setError('');
+    setFeedback('');
+
+    const trimmedDetail = suspendDetail.trim();
+    if (trimmedDetail.length < 10) {
+      setError('Describe el fundamento de la suspensión con al menos 10 caracteres.');
+      return;
+    }
+
+    setSuspending(true);
+    try {
+      const { data } = await api.post<ItseRequest>(
+        `/itse/${requestId}/visits/${request.activeVisit.id}/suspend`,
+        {
+          cause: suspendCause,
+          detail: trimmedDetail,
+          catalogInspection: buildCatalogPayload(),
+        },
+      );
+      hydrateFromRequest(data);
+      setIsSuspendOpen(false);
+      setSuspendDetail('');
+      const latestSuspended = getPendingSuspendedVisit(data);
+      setFeedback(
+        latestSuspended?.suspensionActaNumber
+          ? `Visita suspendida (${latestSuspended.suspensionActaNumber}). Tu avance y fotografías quedaron preservados.`
+          : 'Visita suspendida conforme al Art. 12. Tu avance y fotografías quedaron preservados.',
+      );
+      await onCompleted();
+    } catch (cause: unknown) {
+      setError(errorMessage(cause, 'No se pudo suspender la visita en curso.'));
+    } finally {
+      setSuspending(false);
     }
   };
 
@@ -618,6 +692,19 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                   <StatusBadge status={request.status} />
                   {!isReadOnly && (
                     <>
+                      {request.activeVisit && (
+                        <button
+                          type="button"
+                          className="ds-btn ds-btn-md ds-btn-secondary"
+                          onClick={() => {
+                            setError('');
+                            setIsSuspendOpen(true);
+                          }}
+                          disabled={busy}
+                        >
+                          Suspender visita (Art. 12)
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="ds-btn ds-btn-md ds-btn-secondary"
@@ -638,12 +725,62 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
                 </div>
               </div>
 
-              {isReadOnly && (
+              {request.inspectionRespondedAt && (
                 <div className="ds-banner ds-banner-info" style={{ marginTop: 'var(--ds-space-200)', marginBottom: 0 }}>
                   <AlertCircleIcon size={16} className="ds-banner-icon" />
                   <span>
                     Esta diligencia ya fue finalizada. Consulta el resultado completo desde la ficha del expediente.
                   </span>
+                </div>
+              )}
+
+              {!request.inspectionRespondedAt && pendingSuspended && (
+                <div
+                  className="ds-banner ds-banner-warning"
+                  style={{
+                    marginTop: 'var(--ds-space-200)',
+                    marginBottom: 0,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flex: '1 1 320px' }}>
+                    <AlertCircleIcon size={16} className="ds-banner-icon" />
+                    <div>
+                      <strong style={{ display: 'block', marginBottom: '2px' }}>
+                        Visita suspendida ({pendingSuspended.suspensionActaNumber ?? `#${pendingSuspended.id}`}) ·{' '}
+                        {pendingSuspended.suspensionCause
+                          ? SUSPENSION_CAUSE_LABELS[pendingSuspended.suspensionCause]
+                          : 'Art. 12'}
+                      </strong>
+                      <span>
+                        {pendingSuspended.suspensionRequiresClosure
+                          ? 'Se detectó reincidencia de ausencia/impedimento: corresponde que el funcionario emita el cierre anticipado motivado.'
+                          : pendingSuspended.suggestedResumeDate
+                            ? `El funcionario debe programar la visita de continuación (plazo sugerido: ${formatShortDate(pendingSuspended.suggestedResumeDate)}).`
+                            : 'El funcionario programará la visita de continuación al cesar el motivo y registrar la comunicación.'}{' '}
+                        Respuestas y fotografías previas conservadas.
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn-sm ds-btn-secondary"
+                    disabled={downloadingActaId === pendingSuspended.id}
+                    onClick={() =>
+                      void handleDownloadSuspensionActa(
+                        pendingSuspended.id,
+                        pendingSuspended.suspensionActaNumber,
+                      )
+                    }
+                  >
+                    {downloadingActaId === pendingSuspended.id
+                      ? 'Descargando acta...'
+                      : 'Descargar acta de suspensión (PDF)'}
+                  </button>
                 </div>
               )}
             </div>
@@ -1453,6 +1590,83 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
           </section>
         </form>
       ) : null}
+
+      <Modal
+        isOpen={isSuspendOpen && Boolean(request?.activeVisit)}
+        onClose={() => {
+          if (!suspending) setIsSuspendOpen(false);
+        }}
+        size="md"
+        busy={suspending}
+        title="Suspender visita en campo (Art. 12 · D.S. N.° 002-2018-PCM)"
+        subtitle="Se emitirá el acta de suspensión y se conservarán tus respuestas y fotografías sin reiniciar los plazos legales."
+        footer={
+          <>
+            <button
+              type="button"
+              className="ds-btn ds-btn-md ds-btn-secondary"
+              onClick={() => setIsSuspendOpen(false)}
+              disabled={suspending}
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              form="suspend-visit-modal-form"
+              className="ds-btn ds-btn-md ds-btn-primary"
+              disabled={suspending}
+              aria-busy={suspending}
+            >
+              {suspending ? 'Registrando suspensión...' : 'Confirmar suspensión y emitir acta'}
+            </button>
+          </>
+        }
+      >
+        <form id="suspend-visit-modal-form" onSubmit={handleSuspendVisit}>
+          <div className="ds-field">
+            <label htmlFor="suspend-visit-cause" className="ds-label">
+              Causal legal de suspensión <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <select
+              id="suspend-visit-cause"
+              className="ds-select"
+              value={suspendCause}
+              disabled={suspending}
+              onChange={(e) => setSuspendCause(e.target.value as VisitSuspensionCause)}
+            >
+              <option value="AUSENCIA_ADMINISTRADO">
+                Ausencia del administrado o persona designada (2 días hábiles; reincidencia deniega)
+              </option>
+              <option value="COMPLEJIDAD_ESTABLECIMIENTO">
+                Complejidad del establecimiento (continuación dentro de 2 días hábiles)
+              </option>
+              <option value="IMPEDIMENTO_VERIFICACION">
+                Impedimento de acceso o verificación (reprogramación única dentro de 2 días hábiles)
+              </option>
+              <option value="CASO_FORTUITO_FUERZA_MAYOR">
+                Caso fortuito o fuerza mayor (reanudación con comunicación al cesar el hecho)
+              </option>
+            </select>
+          </div>
+
+          <div className="ds-field" style={{ marginBottom: 0 }}>
+            <label htmlFor="suspend-visit-detail" className="ds-label">
+              Descripción y sustento técnico de los hechos <span className="ds-required" aria-hidden="true">*</span>
+            </label>
+            <textarea
+              id="suspend-visit-detail"
+              className="ds-textarea"
+              required
+              minLength={10}
+              rows={4}
+              disabled={suspending}
+              value={suspendDetail}
+              onChange={(e) => setSuspendDetail(e.target.value)}
+              placeholder="Detalla lo verificado en el establecimiento, hora de ocurrencia y condiciones que impiden concluir en esta jornada (mínimo 10 caracteres)..."
+            />
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 };

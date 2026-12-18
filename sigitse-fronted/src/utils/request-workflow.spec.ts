@@ -7,6 +7,7 @@ import {
   filterOperatorRequests,
   formatShortDate,
   getInspectorStage,
+  getPendingSuspendedVisit,
   getWorkflowProgress,
   isDocumentRequirementOverdue,
   isLiftingOverdue,
@@ -642,5 +643,59 @@ describe('Inspector inbox stage, filtering, and priority sorting', () => {
       VERIFICAR_LEVANTAMIENTO: 2,
       POR_INSPECCIONAR: 1,
     });
+  });
+
+  it('identifies pending suspended visit without activeVisit and updates inspector/operator priority', () => {
+    const suspendedReq = makeRequest({
+      id: 40,
+      status: RequestStatus.EN_REVISION,
+      inspectionRespondedAt: null,
+      activeVisit: null,
+      visits: [
+        {
+          id: 90,
+          itseRequestId: 40,
+          inspectorId: 7,
+          visitType: 'INICIAL',
+          status: 'SUSPENDIDA',
+          scheduledDate: '2026-12-22',
+          startTime: '09:00',
+          endTime: '10:30',
+          address: 'Av. La Marina 400',
+          notes: null,
+          cancelReason: null,
+          originVisitId: null,
+          suspensionCause: 'AUSENCIA_ADMINISTRADO',
+          suspensionDetail: 'No se encontró al representante en la segunda diligencia.',
+          suspensionActaNumber: 'ACTA-SUSP-EXP-2026-000040-V90',
+          suspendedAt: '2026-12-22T15:00:00.000Z',
+          suggestedResumeDate: null,
+          suspensionRequiresClosure: true,
+          resumptionCommunication: null,
+          createdAt: '2026-12-22T09:00:00.000Z',
+          inspector: { id: 7, name: 'Inspector', email: 'i@example.com' },
+        },
+      ],
+    });
+
+    expect(getPendingSuspendedVisit(suspendedReq)?.id).toBe(90);
+    expect(getInspectorStage(suspendedReq)).toEqual({
+      stage: 'OTRO',
+      badgeLabel: 'Visita suspendida',
+      badgeTone: 'warning',
+      detailText: 'Reincidencia Art. 12 · Pendiente de cierre municipal',
+    });
+
+    const regularRevision = makeRequest({
+      id: 41,
+      status: RequestStatus.EN_REVISION,
+      dueAt: '2026-12-20',
+      inspectionRespondedAt: null,
+    });
+    expect(
+      filterOperatorRequests([regularRevision, suspendedReq], 'ALL', '', '2026-12-17').map(
+        (r) => r.id,
+      ),
+    ).toEqual([40, 41]);
   });
 });

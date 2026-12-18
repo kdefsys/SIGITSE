@@ -8,7 +8,12 @@ import type {
   VisitType,
 } from '../types';
 import { RequestStatus } from '../types';
-import { formatShortDate, limaTodayIso } from '../utils/request-workflow';
+import {
+  formatShortDate,
+  getPendingSuspendedVisit,
+  limaTodayIso,
+  SUSPENSION_CAUSE_LABELS,
+} from '../utils/request-workflow';
 import { AlertCircleIcon } from './ui/Icons';
 import { Modal } from './ui/Modal';
 
@@ -34,32 +39,43 @@ export const AssignInspectorModal: React.FC<Props> = ({
   const isLiftingVerificationVisit =
     request?.status === RequestStatus.EN_VERIFICACION &&
     request?.observationLifting?.verificationMode === 'PRESENCIAL';
+  const pendingSuspended = request ? getPendingSuspendedVisit(request) : null;
+  const isContinuation = Boolean(pendingSuspended);
   const isReschedule =
-    request?.status === RequestStatus.EN_REVISION ||
-    (!isLiftingVerificationVisit && Boolean(request?.activeVisit));
+    !isContinuation &&
+    (request?.status === RequestStatus.EN_REVISION ||
+      (!isLiftingVerificationVisit && Boolean(request?.activeVisit)));
 
   const [inspectorId, setInspectorId] = useState(() =>
     request?.inspectorId ? String(request.inspectorId) : '',
   );
   const [scheduledDate, setScheduledDate] = useState(() =>
-    isLiftingVerificationVisit
-      ? limaTodayIso()
-      : (request?.activeVisit?.scheduledDate.slice(0, 10) ?? limaTodayIso()),
+    pendingSuspended?.suggestedResumeDate
+      ? pendingSuspended.suggestedResumeDate.slice(0, 10)
+      : isLiftingVerificationVisit
+        ? limaTodayIso()
+        : (request?.activeVisit?.scheduledDate.slice(0, 10) ?? limaTodayIso()),
   );
   const [startTime, setStartTime] = useState(() =>
-    isLiftingVerificationVisit ? '09:00' : (request?.activeVisit?.startTime ?? '09:00'),
+    isLiftingVerificationVisit || isContinuation
+      ? '09:00'
+      : (request?.activeVisit?.startTime ?? '09:00'),
   );
   const [endTime, setEndTime] = useState(() =>
-    isLiftingVerificationVisit ? '10:30' : (request?.activeVisit?.endTime ?? '10:30'),
+    isLiftingVerificationVisit || isContinuation
+      ? '10:30'
+      : (request?.activeVisit?.endTime ?? '10:30'),
   );
   const [visitType, setVisitType] = useState<VisitType>(
     () =>
       isLiftingVerificationVisit
         ? 'VERIFICACION_LEVANTAMIENTO'
-        : (request?.activeVisit?.visitType ??
-          (request?.status === RequestStatus.OBSERVADO
-            ? 'VERIFICACION_LEVANTAMIENTO'
-            : 'INICIAL')),
+        : isContinuation
+          ? 'CONTINUACION'
+          : (request?.activeVisit?.visitType ??
+            (request?.status === RequestStatus.OBSERVADO
+              ? 'VERIFICACION_LEVANTAMIENTO'
+              : 'INICIAL')),
   );
   const [notes, setNotes] = useState('');
   const [loading, setLoading] = useState(false);
@@ -142,6 +158,27 @@ export const AssignInspectorModal: React.FC<Props> = ({
       setError('Indica el motivo de la reprogramación o reasignación de visita.');
       return;
     }
+    if (
+      isContinuation &&
+      pendingSuspended?.suspensionCause === 'CASO_FORTUITO_FUERZA_MAYOR' &&
+      !notes.trim()
+    ) {
+      setError(
+        'Para reanudar tras caso fortuito o fuerza mayor debes registrar la comunicación de reanudación.',
+      );
+      return;
+    }
+    if (
+      isContinuation &&
+      pendingSuspended?.suggestedResumeDate &&
+      scheduledDate > pendingSuspended.suggestedResumeDate.slice(0, 10) &&
+      !notes.trim()
+    ) {
+      setError(
+        'La fecha elegida supera los 2 días hábiles sugeridos; indica la justificación en las notas.',
+      );
+      return;
+    }
 
     setLoading(true);
     try {
@@ -150,7 +187,11 @@ export const AssignInspectorModal: React.FC<Props> = ({
         scheduledDate,
         startTime,
         endTime,
-        visitType: isLiftingVerificationVisit ? 'VERIFICACION_LEVANTAMIENTO' : visitType,
+        visitType: isLiftingVerificationVisit
+          ? 'VERIFICACION_LEVANTAMIENTO'
+          : isContinuation
+            ? 'CONTINUACION'
+            : visitType,
         notes: notes.trim() || undefined,
       });
 
@@ -158,7 +199,7 @@ export const AssignInspectorModal: React.FC<Props> = ({
       const ref = request.expedienteNumber ?? `#${request.id}`;
       await onSuccess(
         chosen
-          ? `Visita ${isLiftingVerificationVisit ? 'de verificación programada' : isReschedule ? 'reprogramada' : 'programada'} con ${chosen.name} para el ${formatShortDate(scheduledDate)} (${startTime}-${endTime}) en ${ref}.`
+          ? `Visita ${isContinuation ? 'de continuación programada' : isLiftingVerificationVisit ? 'de verificación programada' : isReschedule ? 'reprogramada' : 'programada'} con ${chosen.name} para el ${formatShortDate(scheduledDate)} (${startTime}-${endTime}) en ${ref}.`
           : `Visita actualizada en ${ref}.`,
       );
       onClose();
@@ -176,11 +217,13 @@ export const AssignInspectorModal: React.FC<Props> = ({
       size="md"
       busy={loading}
       title={
-        isLiftingVerificationVisit
-          ? `Programar visita de verificación · ${request.expedienteNumber ?? `#${request.id}`}`
-          : isReschedule
-            ? `Reprogramar visita · ${request.expedienteNumber ?? `#${request.id}`}`
-            : `Asignar inspector y agendar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+        isContinuation
+          ? `Programar continuación de visita · ${request.expedienteNumber ?? `#${request.id}`}`
+          : isLiftingVerificationVisit
+            ? `Programar visita de verificación · ${request.expedienteNumber ?? `#${request.id}`}`
+            : isReschedule
+              ? `Reprogramar visita · ${request.expedienteNumber ?? `#${request.id}`}`
+              : `Asignar inspector y agendar visita · ${request.expedienteNumber ?? `#${request.id}`}`
       }
       subtitle={`${request.title} · El sistema valida que el inspector no tenga cruces de horario en esa fecha.`}
       footer={
@@ -202,15 +245,36 @@ export const AssignInspectorModal: React.FC<Props> = ({
           >
             {loading
               ? 'Guardando agenda...'
-              : isLiftingVerificationVisit
-                ? 'Confirmar visita de verificación'
-                : isReschedule
-                  ? 'Confirmar reprogramación'
-                  : 'Confirmar asignación y agenda'}
+              : isContinuation
+                ? 'Confirmar visita de continuación'
+                : isLiftingVerificationVisit
+                  ? 'Confirmar visita de verificación'
+                  : isReschedule
+                    ? 'Confirmar reprogramación'
+                    : 'Confirmar asignación y agenda'}
           </button>
         </>
       }
     >
+      {pendingSuspended && (
+        <div className="ds-banner ds-banner-warning" role="status">
+          <AlertCircleIcon size={16} className="ds-banner-icon" />
+          <span>
+            Visita suspendida ({pendingSuspended.suspensionActaNumber ?? `#${pendingSuspended.id}`}) por{' '}
+            <strong>
+              {pendingSuspended.suspensionCause
+                ? SUSPENSION_CAUSE_LABELS[pendingSuspended.suspensionCause]
+                : 'causal Art. 12'}
+            </strong>
+            .
+            {pendingSuspended.suggestedResumeDate
+              ? ` Fecha límite sugerida (2 d.h.): ${formatShortDate(pendingSuspended.suggestedResumeDate)}.`
+              : ' Requiere comunicación de reanudación.'}{' '}
+            El borrador del catálogo y las fotografías previas se conservan intactos.
+          </span>
+        </div>
+      )}
+
       {error && (
         <div className="ds-banner ds-banner-danger" role="alert">
           <AlertCircleIcon size={16} className="ds-banner-icon" />
@@ -275,9 +339,15 @@ export const AssignInspectorModal: React.FC<Props> = ({
             <select
               id="visit-type"
               className="ds-select"
-              value={isLiftingVerificationVisit ? 'VERIFICACION_LEVANTAMIENTO' : visitType}
+              value={
+                isLiftingVerificationVisit
+                  ? 'VERIFICACION_LEVANTAMIENTO'
+                  : isContinuation
+                    ? 'CONTINUACION'
+                    : visitType
+              }
               onChange={(event) => setVisitType(event.target.value as VisitType)}
-              disabled={loading || isLiftingVerificationVisit}
+              disabled={loading || isLiftingVerificationVisit || isContinuation}
             >
               {(Object.keys(VISIT_TYPE_LABELS) as VisitType[]).map((value) => (
                 <option key={value} value={value}>

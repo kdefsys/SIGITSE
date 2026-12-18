@@ -193,11 +193,17 @@ export class ItseWorkflowService {
         observationLifting: { select: { id: true } },
         visits: {
           where: {
-            status: { in: [VisitStatus.PROGRAMADA, VisitStatus.INICIADA] },
+            status: {
+              in: [
+                VisitStatus.PROGRAMADA,
+                VisitStatus.INICIADA,
+                VisitStatus.SUSPENDIDA,
+              ],
+            },
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
-          select: { id: true },
+          select: { id: true, status: true },
         },
       },
     });
@@ -207,6 +213,11 @@ export class ItseWorkflowService {
     if (request.status !== RequestStatus.EN_REVISION) {
       throw new BadRequestException(
         'La solicitud no está pendiente de resultado de inspección.',
+      );
+    }
+    if (request.visits?.[0]?.status === VisitStatus.SUSPENDIDA) {
+      throw new ConflictException(
+        'La visita está suspendida; programa y atiende la visita de continuación antes de finalizar la inspección.',
       );
     }
 
@@ -383,7 +394,7 @@ export class ItseWorkflowService {
           },
           orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           take: 1,
-          select: { id: true },
+          select: { id: true, status: true },
         },
         technicalReports: {
           orderBy: { version: 'desc' },
@@ -557,7 +568,11 @@ export class ItseWorkflowService {
             ? ConclusionRoute.ORDINARIO_FAVORABLE
             : currentRequest.inspectionRespondedAt
               ? ConclusionRoute.ORDINARIO_DESFAVORABLE
-              : ConclusionRoute.CIERRE_DOCUMENTAL;
+              : currentRequest.visits?.some(
+                    (visit) => visit.status === VisitStatus.SUSPENDIDA,
+                  )
+                ? ConclusionRoute.CIERRE_ANTICIPADO_CAMPO
+                : ConclusionRoute.CIERRE_DOCUMENTAL;
         const motivation =
           nextStatus === RequestStatus.APROBADO
             ? 'Procedimiento concluido favorablemente tras verificación técnica y emisión del informe técnico consolidado.'

@@ -4,6 +4,7 @@ import {
   InspectionResult,
   RequestStatus,
   RiskLevel,
+  VisitSuspensionCause,
 } from '@prisma/client';
 import {
   PDFDocument,
@@ -26,6 +27,7 @@ import {
   sanitizePdfText,
   wrapText,
 } from './submission-cargo';
+import { SUSPENSION_CAUSE_META } from './visit-suspension';
 
 export interface TechnicalReportPhotoSnapshot {
   id: number;
@@ -185,6 +187,7 @@ const ROUTE_LABELS: Record<ConclusionRoute, string> = {
   CIERRE_DOCUMENTAL: 'Cierre documental desfavorable',
   CIERRE_RIESGO_FUERA_ALCANCE:
     'Cierre por nivel de riesgo fuera del alcance ITSE posterior',
+  CIERRE_ANTICIPADO_CAMPO: 'Cierre anticipado de campo (Art. 12)',
 };
 
 const STATUS_TEXT: Record<string, string> = {
@@ -1006,5 +1009,113 @@ export async function renderCertificatePdf(
   });
 
   drawPageFooters(ctx, snapshot.certificateNumber);
+  return ctx.pdfDoc.save();
+}
+
+export interface SuspensionActaPdfInput {
+  actaNumber: string;
+  expedienteNumber: string;
+  establishmentBusinessName: string;
+  establishmentAddress: string;
+  establishmentDistrict: string;
+  visitId: number;
+  visitTypeLabel: string;
+  scheduledDateIso: string;
+  timeWindow: string;
+  inspectorName: string;
+  cause: VisitSuspensionCause;
+  detail: string;
+  suspendedAtIso: string;
+  suggestedResumeDateIso: string | null;
+  requiresClosure: boolean;
+  savedAnswersCount: number;
+  savedPhotosCount: number;
+  academicNotice?: string;
+}
+
+export async function buildSuspensionActaPdf(
+  input: SuspensionActaPdfInput,
+): Promise<Uint8Array> {
+  const notice = input.academicNotice ?? ACADEMIC_WATERMARK;
+  const ctx = await createPdfContext(
+    `Acta de Suspensión ${input.actaNumber}`,
+    'Acta de Suspensión de Diligencia ITSE (Art. 12 · D.S. N.° 002-2018-PCM)',
+    notice,
+  );
+  const causeMeta = SUSPENSION_CAUSE_META[input.cause];
+
+  ctx.page.drawText(
+    sanitizePdfText(
+      'MUNICIPALIDAD DISTRITAL DE SAN MIGUEL · ACTA DE SUSPENSIÓN DE INSPECCIÓN ITSE',
+    ),
+    { x: ctx.marginX, y: ctx.cursorY - 12, size: 11, font: ctx.bold, color: PDF_COLORS.brand },
+  );
+  ctx.cursorY -= 20;
+  ctx.page.drawText(
+    sanitizePdfText(`${input.actaNumber} · Expediente ${input.expedienteNumber}`),
+    { x: ctx.marginX, y: ctx.cursorY - 10, size: 10, font: ctx.bold, color: PDF_COLORS.ink },
+  );
+  ctx.cursorY -= 18;
+
+  drawSectionHeader(ctx, '1. Datos de la diligencia suspendida', notice);
+  drawKeyValueRow(ctx, 'Número de acta:', input.actaNumber, notice);
+  drawKeyValueRow(ctx, 'Expediente:', input.expedienteNumber, notice);
+  drawKeyValueRow(ctx, 'Establecimiento:', input.establishmentBusinessName, notice);
+  drawKeyValueRow(
+    ctx,
+    'Dirección:',
+    `${input.establishmentAddress} (${input.establishmentDistrict})`,
+    notice,
+  );
+  drawKeyValueRow(
+    ctx,
+    'Visita:',
+    `#${input.visitId} · ${input.visitTypeLabel} (${formatUtcDate(input.scheduledDateIso)} · ${input.timeWindow})`,
+    notice,
+  );
+  drawKeyValueRow(ctx, 'Inspector responsable:', input.inspectorName, notice);
+  drawKeyValueRow(
+    ctx,
+    'Fecha y hora de suspensión:',
+    formatLimaDateTime(input.suspendedAtIso),
+    notice,
+  );
+
+  drawSectionHeader(ctx, '2. Causal legal y fundamentación (Art. 12)', notice);
+  drawKeyValueRow(ctx, 'Causal invocada:', causeMeta.label, notice);
+  drawKeyValueRow(ctx, 'Regla normativa:', causeMeta.ruleSummary, notice);
+  drawKeyValueRow(
+    ctx,
+    'Reincidencia / cierre:',
+    input.requiresClosure
+      ? 'Sí — reincidencia registrada; corresponde cierre anticipado y denegatoria motivada.'
+      : 'No — habilitado para programación de visita de continuación.',
+    notice,
+  );
+  if (input.suggestedResumeDateIso) {
+    drawKeyValueRow(
+      ctx,
+      'Plazo sugerido (2 d.h.):',
+      formatUtcDate(input.suggestedResumeDateIso),
+      notice,
+    );
+  }
+  drawParagraph(ctx, `Descripción de hechos: ${input.detail}`, notice);
+
+  drawSectionHeader(ctx, '3. Conservación de avance y cómputo de plazos', notice);
+  drawKeyValueRow(
+    ctx,
+    'Registro técnico conservado:',
+    `${input.savedAnswersCount}/67 ítems del catálogo y ${input.savedPhotosCount} fotografía(s) preservadas.`,
+    notice,
+  );
+  drawParagraph(
+    ctx,
+    'La suspensión de la diligencia no altera los plazos legales del procedimiento ni borra avances o evidencias registradas. Documento académico sin validez administrativa.',
+    notice,
+    { size: 8.5, color: PDF_COLORS.subtle },
+  );
+
+  drawPageFooters(ctx, input.actaNumber);
   return ctx.pdfDoc.save();
 }

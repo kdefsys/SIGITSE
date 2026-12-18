@@ -5,6 +5,7 @@ import {
   filterAndSortInspectorRequests,
   formatShortDate,
   getInspectorStage,
+  getPendingSuspendedVisit,
   isLiftingVerificationPendingVisit,
   isRequestOverdue,
   type InspectorFilterKey,
@@ -80,7 +81,7 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
   );
 
   const renderStageBadge = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
-    if (stageInfo.stage === 'OTRO') {
+    if (stageInfo.stage === 'OTRO' && !getPendingSuspendedVisit(req)) {
       return <StatusBadge status={req.status} />;
     }
     return (
@@ -93,7 +94,8 @@ export const InspectorInboxView: React.FC<InspectorInboxViewProps> = ({
   const renderActions = (req: ItseRequest, stageInfo: InspectorStageInfo) => {
     const canVerifyLifting = stageInfo.stage === 'VERIFICAR_LEVANTAMIENTO';
     const awaitingLiftingVisit = isLiftingVerificationPendingVisit(req);
-    const canInspect = stageInfo.stage === 'POR_INSPECCIONAR';
+    const pendingSuspended = Boolean(getPendingSuspendedVisit(req));
+    const canInspect = stageInfo.stage === 'POR_INSPECCIONAR' && !pendingSuspended;
     const canGenerateReport = stageInfo.stage === 'INFORME_PENDIENTE';
     const isGenerating = generatingReportId === req.id;
     const isInProgress =

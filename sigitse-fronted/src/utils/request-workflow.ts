@@ -1,4 +1,17 @@
-import { RequestStatus, type ItseRequest, type RiskLevel } from '../types';
+import {
+  RequestStatus,
+  type InspectionVisit,
+  type ItseRequest,
+  type RiskLevel,
+  type VisitSuspensionCause,
+} from '../types';
+
+export const SUSPENSION_CAUSE_LABELS: Record<VisitSuspensionCause, string> = {
+  AUSENCIA_ADMINISTRADO: 'Ausencia del administrado o persona designada',
+  COMPLEJIDAD_ESTABLECIMIENTO: 'Complejidad del establecimiento',
+  IMPEDIMENTO_VERIFICACION: 'Impedimento de acceso o verificación',
+  CASO_FORTUITO_FUERZA_MAYOR: 'Caso fortuito o fuerza mayor',
+};
 
 export const STATUS_LABELS: Record<RequestStatus, string> = {
   [RequestStatus.BORRADOR]: 'Borrador',
@@ -136,6 +149,27 @@ export function isLiftingVerificationPendingVisit(
     visit?.visitType === 'VERIFICACION_LEVANTAMIENTO' &&
     (visit.status === 'PROGRAMADA' || visit.status === 'INICIADA')
   );
+}
+
+export function getPendingSuspendedVisit(
+  request: Pick<
+    ItseRequest,
+    'status' | 'inspectionRespondedAt' | 'observationLifting' | 'activeVisit' | 'visits'
+  >,
+): InspectionVisit | null {
+  if (request.activeVisit) return null;
+  const inSuspendedCapableStatus =
+    (request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt) ||
+    (request.status === RequestStatus.EN_VERIFICACION &&
+      request.observationLifting?.verificationMode === 'PRESENCIAL');
+  if (!inSuspendedCapableStatus) return null;
+
+  const visits = request.visits ?? [];
+  const latestVisit = visits[0] ?? null;
+  if (latestVisit?.status === 'SUSPENDIDA') {
+    return latestVisit;
+  }
+  return null;
 }
 
 function hasFreshPostLiftingReport(
@@ -404,6 +438,7 @@ function getOperatorPriorityRank(request: ItseRequest, todayIso: string): number
     request.status === RequestStatus.DOCUMENTOS_SUBSANADOS ||
     request.status === RequestStatus.PENDIENTE ||
     isLiftingVerificationPendingVisit(request) ||
+    Boolean(getPendingSuspendedVisit(request)) ||
     (request.status === RequestStatus.EN_REVISION &&
       hasFreshPostLiftingReport(request))
   ) {
@@ -499,6 +534,18 @@ export function getInspectorStage(request: ItseRequest): InspectorStageInfo {
   }
 
   if (request.status === RequestStatus.EN_REVISION && !request.inspectionRespondedAt) {
+    const pendingSuspended = getPendingSuspendedVisit(request);
+    if (pendingSuspended) {
+      return {
+        stage: 'OTRO',
+        badgeLabel: 'Visita suspendida',
+        badgeTone: 'warning',
+        detailText: pendingSuspended.suspensionRequiresClosure
+          ? 'Reincidencia Art. 12 · Pendiente de cierre municipal'
+          : 'Esperando programación de continuación',
+      };
+    }
+
     const draftCount = request.inspectionCatalog?.items?.length ?? 0;
     let detailText: string | null = null;
     if (draftCount > 0) {
