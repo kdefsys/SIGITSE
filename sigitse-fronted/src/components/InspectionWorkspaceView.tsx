@@ -230,6 +230,8 @@ export const InspectionWorkspaceView: React.FC<Props> = ({
   useEffect(() => {
     let active = true;
     const loadWorkspace = async () => {
+      setLoading(true);
+      setError('');
       const store = getBrowserOfflineStore();
       const userId = user?.id ?? null;
       try {

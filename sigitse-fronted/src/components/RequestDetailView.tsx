@@ -125,12 +125,13 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
 
   useEffect(() => {
     let active = true;
-    api
-      .get<ItseRequest>(`/itse/${requestId}`)
-      .then(({ data }) => {
+    const loadDetail = async () => {
+      setLoading(true);
+      setError('');
+      try {
+        const { data } = await api.get<ItseRequest>(`/itse/${requestId}`);
         if (active) setRequest(data);
-      })
-      .catch((cause: unknown) => {
+      } catch (cause: unknown) {
         if (!active) return;
         const message = isAxiosError<{ message?: string | string[] }>(cause)
           ? cause.response?.data?.message
@@ -140,10 +141,11 @@ export const RequestDetailView: React.FC<Props> = ({ requestId, onBack }) => {
             ? message.join('. ')
             : (message ?? 'No se pudo cargar el detalle del expediente.'),
         );
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    };
+    void loadDetail();
     return () => {
       active = false;
     };

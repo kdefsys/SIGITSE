@@ -139,4 +139,29 @@ describe('AssignInspectorModal', () => {
     );
     expect(patchMock).not.toHaveBeenCalled();
   });
+
+  it('shows loading indicators and avoids empty-state flashes while inspectors or schedule requests are pending', async () => {
+    getMock.mockImplementation(() => new Promise(() => {}));
+
+    render(
+      <AssignInspectorModal
+        request={makeAssignableRequest({
+          status: RequestStatus.EN_REVISION,
+          inspectorId: 7,
+        })}
+        isOpen
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('Cargando inspectores...')).toBeInTheDocument();
+    expect(screen.getByText('Consultando agenda...')).toBeInTheDocument();
+    expect(
+      screen.queryByText('No hay inspectores registrados en el sistema.'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Sin otras visitas programadas en esta fecha.'),
+    ).not.toBeInTheDocument();
+  });
 });

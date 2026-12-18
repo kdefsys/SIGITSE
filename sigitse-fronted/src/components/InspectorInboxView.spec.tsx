@@ -137,4 +137,24 @@ describe('InspectorInboxView', () => {
     await user.click(screen.getAllByRole('button', { name: /Sincronizar \(1\)/ })[0]);
     expect(onSyncRequest).toHaveBeenCalledWith(21);
   });
+
+  it('renders loading panel without fake zero filter tabs or empty inbox message', () => {
+    render(
+      <InspectorInboxView
+        requests={[]}
+        loading
+        error=""
+        generatingReportId={null}
+        onRetry={noop}
+        onInspect={noop}
+        onVerifyLifting={noop}
+        onGenerateReport={noop}
+        onViewDetail={noop}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando inspecciones asignadas...');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('No hay inspecciones asignadas')).not.toBeInTheDocument();
+  });
 });

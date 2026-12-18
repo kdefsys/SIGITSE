@@ -122,4 +122,25 @@ describe('FuncionarioInboxView', () => {
     await user.type(screen.getByRole('searchbox'), 'Inexistente');
     expect(screen.getByText(/Sin resultados para el filtro actual/i)).toBeInTheDocument();
   });
+
+  it('renders loading panel without fake zero filter tabs or empty queue message', () => {
+    render(
+      <FuncionarioInboxView
+        requests={[]}
+        loading
+        error=""
+        onRetry={noop}
+        onViewDetail={noop}
+        onClassifyRisk={noop}
+        onIssueDocumentRequirement={noop}
+        onResolveDocumentRequirement={noop}
+        onAssignInspector={noop}
+        onReview={noop}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Cargando bandeja de expedientes...');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('No hay expedientes en cola')).not.toBeInTheDocument();
+  });
 });
